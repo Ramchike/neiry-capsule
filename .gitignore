@@ -1,0 +1,14 @@
+/CapsuleSDK
+/docs/
+/capsule-api.md
+/python-sdk.md
+/.venv/
+/logs/
+/recordings/
+__pycache__/
+.DS_Store
+*.h5
+*.hdf5
+*.npy
+*.npz
+*.edf

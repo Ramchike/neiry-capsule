@@ -1,0 +1,25 @@
+#!/bin/bash
+set -uo pipefail
+cd "$(dirname "$0")" || exit 1
+case "${1:-}" in
+    eeg) script=plot_eeg ;;
+    psd) script=plot_psd ;;
+    alpha) script=plot_alpha_power ;;
+    progress) script=eeg_progressbar_control ;;
+    *) echo "Использование: ./run {eeg|psd|alpha|progress}" >&2; exit 2 ;;
+esac
+case "${CAPSULE_DEVICE:-band}" in
+    band|noise) ;;
+    *) echo "CAPSULE_DEVICE должен быть band или noise" >&2; exit 2 ;;
+esac
+umask 077
+mkdir -p logs || exit 1
+log=$(mktemp "logs/$(date +%Y%m%d-%H%M%S)-${script}.XXXXXX") || exit 1
+echo "Лог: $log"
+{
+    echo "$(date '+%F %T %z') start $script device=${CAPSULE_DEVICE:-band} commit=$(git rev-parse --short HEAD 2>/dev/null || echo initial)"
+    .venv/bin/python -Bu "lesson_2/$script.py"
+    result=$?
+    echo "$(date '+%F %T %z') end $script exit=$result"
+    exit "$result"
+} 2>&1 | tee "$log"
