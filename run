@@ -2,11 +2,12 @@
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
 case "${1:-}" in
+    session) script=eeg_progressbar_control; export CAPSULE_GUIDED=1 ;;
     eeg) script=plot_eeg ;;
     psd) script=plot_psd ;;
     alpha) script=plot_alpha_power ;;
     progress) script=eeg_progressbar_control ;;
-    *) echo "Использование: ./run {eeg|psd|alpha|progress}" >&2; exit 2 ;;
+    *) echo "Использование: ./run {session|eeg|psd|alpha|progress}" >&2; exit 2 ;;
 esac
 case "${CAPSULE_DEVICE:-band}" in
     band|noise) ;;

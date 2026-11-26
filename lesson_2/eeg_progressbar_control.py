@@ -1,4 +1,5 @@
 from collections import deque
+from contextlib import ExitStack
 from pathlib import Path
 import os
 import sys
@@ -17,6 +18,9 @@ from CapsuleSDK.Device import Device, Device_Connection_Status
 from CapsuleSDK.DeviceLocator import DeviceLocator
 from CapsuleSDK.DeviceType import DeviceType
 
+
+GUIDED = os.getenv("CAPSULE_GUIDED") == "1"
+session = None
 
 DEVICE_TYPE = {"band": DeviceType.Band, "noise": DeviceType.Noise}[os.getenv("CAPSULE_DEVICE", "band")]
 BIPOLAR_CHANNELS = False
@@ -86,9 +90,11 @@ def on_connection(_device, status):
 
 def on_eeg(_device, eeg):
     for sample_index in range(eeg.get_samples_count()):
-        for channel_index in range(eeg.get_channels_count()):
-            value = eeg.get_processed_value(channel_index, sample_index)
-            eeg_buffers[channel_index].append(value)
+        processed = [eeg.get_processed_value(ch, sample_index) for ch in range(eeg.get_channels_count())]
+        for buffer, value in zip(eeg_buffers, processed, strict=True):
+            buffer.append(value)
+        if session is not None:
+            session.record_eeg(eeg, sample_index, processed)
 
 
 def calculate_alpha_power(frequencies, spectra):
@@ -132,11 +138,14 @@ def on_psd(_device, psd):
         alpha_times.popleft()
         alpha_values.popleft()
 
-    if alpha_power >= ALPHA_THRESHOLD:
-        progress += PROGRESS_STEP_UP
-    else:
-        progress -= PROGRESS_STEP_DOWN
-    progress = float(np.clip(progress, 0, 100))
+    threshold = session.threshold if session else ALPHA_THRESHOLD
+    scoring = session is None or session.label.startswith("test_")
+    if scoring and threshold is not None:
+        step = PROGRESS_STEP_UP if alpha_power >= threshold else -PROGRESS_STEP_DOWN
+        progress = float(np.clip(progress + step, 0, 100))
+    if session is not None:
+        session.record_psd(psd.get_timestamp(), psd_frequencies, psd_values, alpha_power,
+                           progress if scoring else None)
 
 
 def wait_for(event, timeout):
@@ -165,7 +174,8 @@ def prepare_eeg_buffers():
 
     print("Частота дискретизации:", sample_rate, "Гц")
     print("Каналы:", ", ".join(channel_names))
-    print("Порог альфа-мощности:", ALPHA_THRESHOLD, "В²")
+    if not GUIDED:
+        print("Порог альфа-мощности:", ALPHA_THRESHOLD, "В²")
 
 
 def make_interface():
@@ -204,7 +214,7 @@ def make_interface():
     alpha_axis.set_xlabel("Время, с")
     alpha_axis.set_ylabel("Мощность, В²")
     alpha_axis.set_xlim(0, ALPHA_HISTORY_SECONDS)
-    alpha_axis.axhline(
+    threshold_line = alpha_axis.axhline(
         ALPHA_THRESHOLD,
         color="#E45756",
         linestyle="--",
@@ -220,8 +230,25 @@ def make_interface():
     progress_axis.grid(axis="x", alpha=0.2)
     figure.tight_layout()
 
+    if session is not None:
+        prompt = figure.suptitle(session.message(), fontsize=12)
+        figure.subplots_adjust(top=0.92)
+        threshold_line.set_visible(False)
+
+        def key_pressed(event):
+            if event.key == "enter":
+                session.begin_block()
+
+        figure.canvas.mpl_connect("key_press_event", key_pressed)
+
     def update(_frame):
         locator.update()
+        if session is not None:
+            session.tick()
+            prompt.set_text(session.message())
+            if session.threshold is not None:
+                threshold_line.set_ydata([session.threshold, session.threshold])
+                threshold_line.set_visible(True)
 
         for line, buffer in zip(eeg_lines, eeg_buffers):
             values = np.asarray(buffer)
@@ -251,7 +278,8 @@ def make_interface():
             alpha_axis.relim()
             alpha_axis.autoscale_view(scalex=False, scaley=True)
 
-            active = values[-1] >= ALPHA_THRESHOLD
+            threshold = session.threshold if session else ALPHA_THRESHOLD
+            active = threshold is not None and values[-1] >= threshold
             progress_bar.set_color("#54A24B" if active else "#4C78A8")
 
         progress_bar.set_width(progress)
@@ -273,8 +301,27 @@ def make_interface():
     return figure, animation
 
 
+def checked(callback):
+    def handle(*args):
+        if session is None or session.error or session.done:
+            return
+        try:
+            callback(*args)
+        except Exception as exc:
+            session.error = str(exc) or type(exc).__name__
+            print("Ошибка записи:", repr(exc))
+    return handle
+
+
 def main():
-    global locator, recording_started_at
+    with ExitStack() as files:
+        run_device(files)
+    if session is not None and session.error:
+        raise RuntimeError(session.error)
+
+
+def run_device(files):
+    global locator, recording_started_at, session, progress
 
     library = "CapsuleClient.dll" if sys.platform.startswith("win") else "libCapsuleClient.dylib"
     capsule = Capsule(str(ROOT / "CapsuleSDK" / library))
@@ -288,8 +335,8 @@ def main():
         raise RuntimeError("Не удалось найти устройство")
 
     device.set_on_connection_status_changed(on_connection)
-    device.set_on_eeg(on_eeg)
-    device.set_on_psd(on_psd)
+    device.set_on_eeg(checked(on_eeg) if GUIDED else on_eeg)
+    device.set_on_psd(checked(on_psd) if GUIDED else on_psd)
 
     try:
         device.connect(bipolarChannels=BIPOLAR_CHANNELS)
@@ -297,6 +344,12 @@ def main():
             raise RuntimeError("Не удалось подключиться")
 
         prepare_eeg_buffers()
+        if GUIDED:
+            from lesson_2.session import LessonSession
+            session = LessonSession(ROOT / "recordings", channel_names, sample_rate,
+                                    os.getenv("CAPSULE_DEVICE", "band"), files)
+            files.callback(session.finish)
+            progress = 50
         recording_started_at = time.monotonic()
         device.start()
         print("Поток запущен")
