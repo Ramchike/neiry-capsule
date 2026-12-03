@@ -5,6 +5,8 @@
 /.venv/
 /logs/
 /recordings/
+/course/upstream/
+/course/lms/
 __pycache__/
 .DS_Store
 *.h5
