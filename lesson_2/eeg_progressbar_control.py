@@ -1,6 +1,7 @@
 from collections import deque
 from contextlib import ExitStack
 from pathlib import Path
+import json
 import os
 import sys
 import threading
@@ -21,6 +22,11 @@ from CapsuleSDK.DeviceType import DeviceType
 
 GUIDED = os.getenv("CAPSULE_GUIDED") == "1"
 session = None
+controller = None
+model = None
+decision = None
+quality = None
+last_psd_timestamp = None
 
 DEVICE_TYPE = {"band": DeviceType.Band, "noise": DeviceType.Noise}[os.getenv("CAPSULE_DEVICE", "band")]
 BIPOLAR_CHANNELS = False
@@ -88,13 +94,18 @@ def on_connection(_device, status):
         device_connected.set()
 
 
+def on_resistances(_device, packet):
+    if quality is not None:
+        quality.record_resistances(packet)
+
+
 def on_eeg(_device, eeg):
     for sample_index in range(eeg.get_samples_count()):
         processed = [eeg.get_processed_value(ch, sample_index) for ch in range(eeg.get_channels_count())]
         for buffer, value in zip(eeg_buffers, processed, strict=True):
             buffer.append(value)
-        if session is not None:
-            session.record_eeg(eeg, sample_index, processed)
+        if quality is not None:
+            quality.record_eeg(eeg, sample_index, processed)
 
 
 def calculate_alpha_power(frequencies, spectra):
@@ -114,7 +125,7 @@ def calculate_alpha_power(frequencies, spectra):
 
 
 def on_psd(_device, psd):
-    global psd_frequencies, psd_values, progress
+    global psd_frequencies, psd_values, progress, last_psd_timestamp
 
     frequencies_count = psd.get_frequencies_count()
     psd_frequencies = np.array([
@@ -129,6 +140,19 @@ def on_psd(_device, psd):
         for channel_index in range(psd.get_channels_count())
     ]
 
+    if controller is not None:
+        timestamp = psd.get_timestamp()
+        if last_psd_timestamp is not None and timestamp <= last_psd_timestamp:
+            controller.set(decision.command(False, False, time.monotonic()))
+            return
+        last_psd_timestamp = timestamp
+        from lesson_2.model import features, predict
+        good = quality.contact_ok()
+        try:
+            closed = predict(model, features(psd_frequencies, psd_values)) == 1
+        except ValueError:
+            closed, good = False, False
+        controller.set(decision.command(closed, good, time.monotonic()))
     alpha_power = calculate_alpha_power(psd_frequencies, psd_values)
     elapsed = time.monotonic() - recording_started_at
     alpha_times.append(elapsed)
@@ -143,8 +167,8 @@ def on_psd(_device, psd):
     if scoring and threshold is not None:
         step = PROGRESS_STEP_UP if alpha_power >= threshold else -PROGRESS_STEP_DOWN
         progress = float(np.clip(progress + step, 0, 100))
-    if session is not None:
-        session.record_psd(psd.get_timestamp(), psd_frequencies, psd_values, alpha_power,
+    if quality is not None:
+        quality.record_psd(psd.get_timestamp(), psd_frequencies, psd_values, alpha_power,
                            progress if scoring else None)
 
 
@@ -230,6 +254,10 @@ def make_interface():
     progress_axis.grid(axis="x", alpha=0.2)
     figure.tight_layout()
 
+    if controller is not None:
+        drive_prompt = figure.suptitle("Модель подключена. Ждем хороший контакт.", fontsize=12)
+        figure.subplots_adjust(top=0.92)
+
     if session is not None:
         prompt = figure.suptitle(session.message(), fontsize=12)
         figure.subplots_adjust(top=0.92)
@@ -243,6 +271,9 @@ def make_interface():
 
     def update(_frame):
         locator.update()
+        if controller is not None:
+            mode = "МАШИНКА" if controller.live else "БЕЗ МОТОРОВ"
+            drive_prompt.set_text(f"{mode}. Команда: {controller.command}. Контакт: {quality.contact_ok()}")
         if session is not None:
             session.tick()
             prompt.set_text(session.message())
@@ -321,7 +352,7 @@ def main():
 
 
 def run_device(files):
-    global locator, recording_started_at, session, progress
+    global locator, recording_started_at, session, progress, quality, model, controller, decision
 
     library = "CapsuleClient.dll" if sys.platform.startswith("win") else "libCapsuleClient.dylib"
     capsule = Capsule(str(ROOT / "CapsuleSDK" / library))
@@ -335,6 +366,7 @@ def run_device(files):
         raise RuntimeError("Не удалось найти устройство")
 
     device.set_on_connection_status_changed(on_connection)
+    device.set_on_resistances(checked(on_resistances) if GUIDED else on_resistances)
     device.set_on_eeg(checked(on_eeg) if GUIDED else on_eeg)
     device.set_on_psd(checked(on_psd) if GUIDED else on_psd)
 
@@ -350,6 +382,21 @@ def run_device(files):
                                     os.getenv("CAPSULE_DEVICE", "band"), files)
             files.callback(session.finish)
             progress = 50
+        quality = session
+        if os.getenv("CAPSULE_MODEL"):
+            if os.getenv("CAPSULE_DEVICE", "band") != "band":
+                raise RuntimeError("Запуск модели разрешен только с физической повязкой")
+            from lesson_2.session import LessonSession
+            from lesson_2.car import Car, Decision
+            model = json.loads(Path(os.environ["CAPSULE_MODEL"]).read_text())
+            if model["channels"] != channel_names or not model.get("ready_for_pilot") or model.get("device") != "band":
+                raise RuntimeError("Модель не прошла проверку или каналы не совпадают")
+            quality = LessonSession(ROOT / "recordings", channel_names, sample_rate,
+                                    os.getenv("CAPSULE_DEVICE", "band"), files)
+            files.callback(quality.finish)
+            controller = Car(os.getenv("CAPSULE_CAR_NAME"), os.getenv("CAPSULE_CAR_LIVE") == "1")
+            files.callback(controller.close)
+            decision = Decision()
         recording_started_at = time.monotonic()
         device.start()
         print("Поток запущен")

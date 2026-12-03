@@ -1,14 +1,19 @@
 #!/bin/bash
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
+args=()
 case "${1:-}" in
+    train) script=model; shift; args=("$@") ;;
+    car) script=car; shift; args=("$@") ;;
+    simulate) script=simulate ;;
+    drive) export CAPSULE_MODEL="${2:?Укажите путь к model.json}"; script=eeg_progressbar_control ;;
     session) script=eeg_progressbar_control; export CAPSULE_GUIDED=1 ;;
     fit) script=fit ;;
     eeg) script=plot_eeg ;;
     psd) script=plot_psd ;;
     alpha) script=plot_alpha_power ;;
     progress) script=eeg_progressbar_control ;;
-    *) echo "Использование: ./run {fit|session|eeg|psd|alpha|progress}" >&2; exit 2 ;;
+    *) echo "Использование: ./run {fit|session|train|car|simulate|drive|eeg|psd|alpha|progress}" >&2; exit 2 ;;
 esac
 case "${CAPSULE_DEVICE:-band}" in
     band|noise) ;;
@@ -20,7 +25,7 @@ log=$(mktemp "logs/$(date +%Y%m%d-%H%M%S)-${script}.XXXXXX") || exit 1
 echo "Лог: $log"
 {
     echo "$(date '+%F %T %z') start $script device=${CAPSULE_DEVICE:-band} commit=$(git rev-parse --short HEAD 2>/dev/null || echo initial)"
-    .venv/bin/python -Bu "lesson_2/$script.py"
+    .venv/bin/python -Bu "lesson_2/$script.py" ${args[@]+"${args[@]}"}
     result=$?
     echo "$(date '+%F %T %z') end $script exit=$result"
     exit "$result"
