@@ -3,6 +3,7 @@ set -uo pipefail
 cd "$(dirname "$0")" || exit 1
 args=()
 case "${1:-}" in
+    live) script=live; shift; args=("$@") ;;
     train) script=model; shift; args=("$@") ;;
     car) script=car; shift; args=("$@") ;;
     simulate) script=simulate ;;
@@ -13,7 +14,7 @@ case "${1:-}" in
     psd) script=plot_psd ;;
     alpha) script=plot_alpha_power ;;
     progress) script=eeg_progressbar_control ;;
-    *) echo "Использование: ./run {fit|session|train|car|simulate|drive|eeg|psd|alpha|progress}" >&2; exit 2 ;;
+    *) echo "Использование: ./run {fit|live|session|train|car|simulate|drive|eeg|psd|alpha|progress}" >&2; exit 2 ;;
 esac
 case "${CAPSULE_DEVICE:-band}" in
     band|noise) ;;
