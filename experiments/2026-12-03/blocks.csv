@@ -1,0 +1,7 @@
+block,eyes,model_split,psd_packets,median_alpha_1e-12_V2,packets_at_or_above_threshold,model_packets_after_trim,model_correct
+open_1,open,train,508,4.57,93,458,406
+closed_1,closed,train,502,12.22,500,452,452
+open_2,open,held_out,502,6.63,17,452,452
+closed_2,closed,held_out,500,10.85,496,450,450
+test_open,open,held_out,500,5.99,27,450,450
+test_closed,closed,held_out,502,12.38,458,452,452

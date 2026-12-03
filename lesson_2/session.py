@@ -21,8 +21,48 @@ BLOCKS = (
 )
 
 
-class LessonSession:
+class ContactMonitor:
+    def __init__(self, channels, sample_rate, device_mode):
+        self.channels = list(channels)
+        self.resistances = {}
+        self.raw_windows = {ch: deque(maxlen=max(2, int(sample_rate))) for ch in channels}
+        self.last_eeg = 0
+        self.quality_required = device_mode == "band"
+
+    def update_resistances(self, packet):
+        now = time.monotonic()
+        for i in range(len(packet)):
+            name, value = packet.get_channel_name(i), packet.get_value(i)
+            self.resistances[name] = (value, now)
+            yield name, value, now
+
+    def update_eeg(self, packet, index, channel_count):
+        raw = [packet.get_raw_value(ch, index) for ch in range(channel_count)]
+        self.last_eeg = time.monotonic()
+        for name, value in zip(self.channels, raw, strict=True):
+            self.raw_windows[name].append(value)
+        return raw
+
+    def contact_ok(self):
+        if not self.quality_required:
+            return True
+        now = time.monotonic()
+        required = {"T3", "T4", "O1", "O2"}
+        if not required.issubset(self.channels) or now - self.last_eeg > 2:
+            return False
+        for name in required:
+            value, ts = self.resistances.get(name, (float("inf"), 0))
+            buf = self.raw_windows[name]
+            if not (math.isfinite(value) and value >= 0 and now - ts < 3
+                    and len(buf) == buf.maxlen and all(math.isfinite(v) for v in buf)
+                    and max(buf) > min(buf)):
+                return False
+        return True
+
+
+class LessonSession(ContactMonitor):
     def __init__(self, root, channels, sample_rate, device_mode, files: ExitStack):
+        super().__init__(channels, sample_rate, device_mode)
         self.path = Path(root) / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         self.path.mkdir(parents=True, mode=0o700)
         self.start = time.monotonic()
@@ -31,15 +71,9 @@ class LessonSession:
         self.done = False
         self.threshold = None
         self.error = None
-        self.resistances = {}
-        self.raw_windows = {ch: deque(maxlen=max(2, int(sample_rate))) for ch in channels}
-        self.last_eeg = 0
-        self.quality_required = device_mode == "band"
-
         self.alpha = {label: [] for label, _, _ in BLOCKS}
         self.eeg_count = self.psd_count = self.block_eeg = 0
         self.handles = []
-        self.channels = list(channels)
         self.meta = dict(channels=self.channels, sample_rate_hz=sample_rate, device=device_mode,
                          started_at=datetime.now().astimezone().isoformat())
 
@@ -61,27 +95,8 @@ class LessonSession:
         print("Папка записи:", self.path)
 
     def record_resistances(self, packet):
-        now = time.monotonic()
-        for i in range(len(packet)):
-            name, value = packet.get_channel_name(i), packet.get_value(i)
-            self.resistances[name] = (value, now)
+        for name, value, now in self.update_resistances(packet):
             self.contacts.writerow([now - self.start, name, value if math.isfinite(value) else ""])
-
-    def contact_ok(self):
-        if not self.quality_required:
-            return True
-        now = time.monotonic()
-        required = {"T3", "T4", "O1", "O2"}
-        if not required.issubset(self.channels) or now - self.last_eeg > 2:
-            return False
-        for name in required:
-            value, ts = self.resistances.get(name, (float("inf"), 0))
-            buf = self.raw_windows[name]
-            if not (math.isfinite(value) and value >= 0 and now - ts < 3
-                    and len(buf) == buf.maxlen and all(math.isfinite(v) for v in buf)
-                    and max(buf) > min(buf)):
-                return False
-        return True
 
     @property
     def label(self):
@@ -156,10 +171,7 @@ class LessonSession:
         self.save_summary()
 
     def record_eeg(self, packet, index, processed):
-        raw = [packet.get_raw_value(ch, index) for ch in range(len(processed))]
-        self.last_eeg = time.monotonic()
-        for name, value in zip(self.channels, raw, strict=True):
-            self.raw_windows[name].append(value)
+        raw = self.update_eeg(packet, index, len(processed))
         if self.error or not self.contact_ok():
             return
         self.eeg.writerow([packet.get_timestamp(index), self.label, *raw, *processed])

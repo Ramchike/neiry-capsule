@@ -59,6 +59,8 @@ device_connected = threading.Event()
 def on_devices(current_locator, devices, fail_reason):
     global device
 
+    if device_found.is_set():
+        return
     if len(devices) == 0:
         print("Capsule не найдена. Причина:", fail_reason.value)
         return
@@ -92,6 +94,8 @@ def on_connection(_device, status):
 
     if value == Device_Connection_Status.Device_ConnectionState_Connected:
         device_connected.set()
+    if hasattr(quality, "connection_changed"):
+        quality.connection_changed(value == Device_Connection_Status.Device_ConnectionState_Connected)
 
 
 def on_resistances(_device, packet):
@@ -162,8 +166,9 @@ def on_psd(_device, psd):
         alpha_times.popleft()
         alpha_values.popleft()
 
-    threshold = session.threshold if session else ALPHA_THRESHOLD
-    scoring = session is None or session.label.startswith("test_")
+    active_session = session or getattr(quality, "recording", None)
+    threshold = active_session.threshold if active_session else ALPHA_THRESHOLD
+    scoring = active_session is None or active_session.done or active_session.label.startswith("test_")
     if scoring and threshold is not None:
         step = PROGRESS_STEP_UP if alpha_power >= threshold else -PROGRESS_STEP_DOWN
         progress = float(np.clip(progress + step, 0, 100))
@@ -202,7 +207,7 @@ def prepare_eeg_buffers():
         print("Порог альфа-мощности:", ALPHA_THRESHOLD, "В²")
 
 
-def make_interface():
+def make_interface(interaction=None):
     figure, axes = plt.subplots(
         4,
         1,
@@ -269,8 +274,21 @@ def make_interface():
 
         figure.canvas.mpl_connect("key_press_event", key_pressed)
 
+    if interaction is not None:
+        interaction.attach(figure)
+
     def update(_frame):
+        global progress
         locator.update()
+        if interaction is not None:
+            interaction.tick()
+            active_session = interaction.recording
+            threshold = active_session.threshold if active_session else ALPHA_THRESHOLD
+            threshold_line.set_visible(threshold is not None)
+            if threshold is None:
+                progress = 50
+            if threshold is not None:
+                threshold_line.set_ydata([threshold, threshold])
         if controller is not None:
             mode = "МАШИНКА" if controller.live else "БЕЗ МОТОРОВ"
             drive_prompt.set_text(f"{mode}. Команда: {controller.command}. Контакт: {quality.contact_ok()}")
@@ -309,7 +327,8 @@ def make_interface():
             alpha_axis.relim()
             alpha_axis.autoscale_view(scalex=False, scaley=True)
 
-            threshold = session.threshold if session else ALPHA_THRESHOLD
+            active_session = session or getattr(interaction, "recording", None)
+            threshold = active_session.threshold if active_session else ALPHA_THRESHOLD
             active = threshold is not None and values[-1] >= threshold
             progress_bar.set_color("#54A24B" if active else "#4C78A8")
 
@@ -351,7 +370,7 @@ def main():
         raise RuntimeError(session.error)
 
 
-def run_device(files):
+def run_device(files, interaction=None):
     global locator, recording_started_at, session, progress, quality, model, controller, decision
 
     library = "CapsuleClient.dll" if sys.platform.startswith("win") else "libCapsuleClient.dylib"
@@ -361,14 +380,17 @@ def run_device(files):
     locator.set_on_devices_list(on_devices)
 
     print("Ищем...")
-    locator.request_devices(DEVICE_TYPE, 15)
+    search_type = DEVICE_TYPE
+    if interaction is not None and DEVICE_TYPE == DeviceType.Band and TARGET_SERIAL:
+        search_type = DeviceType.Any
+    locator.request_devices(search_type, 15)
     if not wait_for(device_found, 20):
         raise RuntimeError("Не удалось найти устройство")
 
     device.set_on_connection_status_changed(on_connection)
-    device.set_on_resistances(checked(on_resistances) if GUIDED else on_resistances)
-    device.set_on_eeg(checked(on_eeg) if GUIDED else on_eeg)
-    device.set_on_psd(checked(on_psd) if GUIDED else on_psd)
+    device.set_on_resistances(checked(on_resistances) if GUIDED and interaction is None else on_resistances)
+    device.set_on_eeg(checked(on_eeg) if GUIDED and interaction is None else on_eeg)
+    device.set_on_psd(checked(on_psd) if GUIDED and interaction is None else on_psd)
 
     try:
         device.connect(bipolarChannels=BIPOLAR_CHANNELS)
@@ -376,14 +398,17 @@ def run_device(files):
             raise RuntimeError("Не удалось подключиться")
 
         prepare_eeg_buffers()
-        if GUIDED:
+        if GUIDED and interaction is None:
             from lesson_2.session import LessonSession
             session = LessonSession(ROOT / "recordings", channel_names, sample_rate,
                                     os.getenv("CAPSULE_DEVICE", "band"), files)
             files.callback(session.finish)
             progress = 50
         quality = session
-        if os.getenv("CAPSULE_MODEL"):
+        if interaction is not None:
+            interaction.configure(channel_names, sample_rate)
+            quality = interaction
+        elif os.getenv("CAPSULE_MODEL"):
             if os.getenv("CAPSULE_DEVICE", "band") != "band":
                 raise RuntimeError("Запуск модели разрешен только с физической повязкой")
             from lesson_2.session import LessonSession
@@ -402,7 +427,7 @@ def run_device(files):
         print("Поток запущен")
 
         try:
-            _figure, _animation = make_interface()
+            _figure, _animation = make_interface(interaction)
             plt.show()
         finally:
             device.stop()
