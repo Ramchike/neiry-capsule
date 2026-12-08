@@ -46,13 +46,14 @@
 
 Для запуска, проверенного в этом проекте, нужны Mac на Apple Silicon, Python 3.11, Python-обертка и нативная библиотека из учебного комплекта. В архиве SDK лежит в `course/upstream/CapsuleSDK`. Если Git-копия без учебного комплекта, возьмите SDK по ссылке из [карты курса](course/README.md).
 
-Выполните из корня проекта. Если `CapsuleSDK` уже указывает на рабочую копию SDK, пропустите первую команду.
+Скачайте полную папку `CapsuleSDK` из [репозитория курса](https://github.com/GribanovDS/BSc-Neuroscience-and-Neurointerfaces-autumn-2026/tree/71e7e90ba77ccbfab99d116e8eee7750bf689c70/CapsuleSDK), включая `libCapsuleClient.dylib`. Из корня проекта выполните:
 
 ```sh
-ln -s course/upstream/CapsuleSDK CapsuleSDK
-python3.11 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
+./run setup /путь/к/CapsuleSDK
+./run dashboard
 ```
+
+Если SDK уже находится в `course/upstream/CapsuleSDK`, используйте `./run setup`. Установка не заменяет существующую ссылку на другую папку автоматически.
 
 Перед запуском проверьте, есть ли активный сеанс для этой повязки. Для перехода из Chimera к запуску Python согласуйте момент с оператором. Если macOS блокирует загрузку `libCapsuleClient.dylib`, в инструкции курса для этой ошибки указан раздел «Конфиденциальность и безопасность» в системных настройках.
 

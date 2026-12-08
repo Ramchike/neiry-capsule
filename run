@@ -17,8 +17,20 @@ case "${1:-}" in
             echo "Для экзамена нужен Mac с Apple Silicon." >&2
             exit 1
         fi
+        if [[ -L CapsuleSDK && ! -e CapsuleSDK ]]; then
+            echo "Ссылка CapsuleSDK указывает на отсутствующую папку. Исправьте ее и повторите ./run setup." >&2
+            exit 1
+        fi
+        if [[ -e CapsuleSDK && $# -ge 2 ]]; then
+            requested_sdk=$(cd "$sdk" 2>/dev/null && pwd -P) || { echo "Папка SDK не найдена: $sdk" >&2; exit 1; }
+            current_sdk=$(cd CapsuleSDK && pwd -P) || exit 1
+            if [[ "$requested_sdk" != "$current_sdk" ]]; then
+                echo "CapsuleSDK уже указывает на другую папку: $current_sdk. Проверьте ее перед заменой." >&2
+                exit 1
+            fi
+        fi
         if [[ ! -e CapsuleSDK ]]; then
-            sdk=$(cd "$sdk" && pwd -P) || exit 1
+            sdk=$(cd "$sdk" 2>/dev/null && pwd -P) || { echo "Папка SDK не найдена. Укажите ее: ./run setup /путь/к/CapsuleSDK" >&2; exit 1; }
             if [[ ! -f "$sdk/libCapsuleClient.dylib" || ! -f "$sdk/DeviceLocator.py" ]]; then
                 echo "Укажите папку CapsuleSDK из материалов курса: ./run setup /путь/к/CapsuleSDK" >&2
                 exit 1
