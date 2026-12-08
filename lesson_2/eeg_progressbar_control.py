@@ -65,22 +65,15 @@ def on_devices(current_locator, devices, fail_reason):
         print("Capsule не найдена. Причина:", fail_reason.value)
         return
 
-    selected = None
     for index in range(len(devices)):
         info = devices[index]
-        print(f"{index + 1}. {info.get_name()} | {info.get_serial()}")
-
-        if TARGET_SERIAL is None and selected is None:
-            selected = info
-        elif info.get_serial() == TARGET_SERIAL:
-            selected = info
-
-    if selected is None:
-        print("Устройство с указанным серийным номером не найдено")
-        return
-
-    device = Device(current_locator, selected.get_serial(), current_locator.get_lib())
-    device_found.set()
+        serial = info.get_serial()
+        if TARGET_SERIAL is None or serial == TARGET_SERIAL:
+            print(f"Выбрано устройство {info.get_name()} | {serial}")
+            device = Device(current_locator, serial, current_locator.get_lib())
+            device_found.set()
+            return
+    print("Устройство с указанным серийным номером не найдено")
 
 
 def on_connection(_device, status):
@@ -208,6 +201,8 @@ def prepare_eeg_buffers():
 
 
 def make_interface(interaction=None):
+    if interaction is not None and interaction.exam:
+        return make_exam_interface(interaction)
     figure, axes = plt.subplots(
         4,
         1,
@@ -351,6 +346,19 @@ def make_interface(interaction=None):
     return figure, animation
 
 
+def make_exam_interface(interaction):
+    figure = plt.figure(figsize=(10, 4), facecolor="#f7f8fa")
+    interaction.attach(figure)
+
+    def update(_frame):
+        locator.update()
+        interaction.tick()
+        return []
+
+    animation = FuncAnimation(figure, update, interval=100, blit=False, cache_frame_data=False)
+    return figure, animation
+
+
 def checked(callback):
     def handle(*args):
         if session is None or session.error or session.done:
@@ -376,15 +384,21 @@ def run_device(files, interaction=None):
     library = "CapsuleClient.dll" if sys.platform.startswith("win") else "libCapsuleClient.dylib"
     capsule = Capsule(str(ROOT / "CapsuleSDK" / library))
     capsule.set_log_level(Capsule_Log_Level.Error)
-    locator = DeviceLocator(capsule.get_lib())
-    locator.set_on_devices_list(on_devices)
 
     print("Ищем...")
     search_type = DEVICE_TYPE
     if interaction is not None and DEVICE_TYPE == DeviceType.Band and TARGET_SERIAL:
         search_type = DeviceType.Any
-    locator.request_devices(search_type, 15)
-    if not wait_for(device_found, 20):
+    discovery_attempts = 6 if interaction is not None and interaction.exam else 1
+    for attempt in range(discovery_attempts):
+        locator = DeviceLocator(capsule.get_lib())
+        locator.set_on_devices_list(on_devices)
+        locator.request_devices(search_type, 15)
+        if wait_for(device_found, 20):
+            break
+        if attempt + 1 < discovery_attempts:
+            print(f"Повязка {TARGET_SERIAL} пока не найдена. Повторяем поиск.")
+    else:
         raise RuntimeError("Не удалось найти устройство")
 
     device.set_on_connection_status_changed(on_connection)

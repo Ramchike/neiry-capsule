@@ -1,5 +1,6 @@
 """One Capsule connection for inspection, guided recording, and a single bench pulse."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import json
 import math
@@ -12,7 +13,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from lesson_2.model import features, predict
+from lesson_2.model import features, predict, train
 from lesson_2.session import ContactMonitor, LessonSession
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,21 +59,26 @@ class PulseGate:
 
 
 class CartBench:
-    def __init__(self, name):
+    def __init__(self, name, *, keep_connected=False, speed=30):
         self.directory = tempfile.TemporaryDirectory(prefix="neiry-bench-")
         self.trigger = Path(self.directory.name) / "pulse"
         self.ready_file = self.trigger.with_suffix(".ready")
+        self.stop_file = self.trigger.with_suffix(".stop")
+        self.stopped_file = self.trigger.with_suffix(".stopped")
+        self.keep_connected = keep_connected
         self.requested = False
+        self.stop_requested = False
+        command = ["swift", str(ROOT / "tools/car_bench.swift"), name, str(self.trigger)]
+        if keep_connected:
+            command.extend(["--keep-connected", str(speed)])
         try:
-            self.process = subprocess.Popen(
-                ["swift", str(ROOT / "tools/car_bench.swift"), name, str(self.trigger)]
-            )
+            self.process = subprocess.Popen(command)
         except BaseException:
             self.directory.cleanup()
             raise
 
     def ready(self):
-        return (not self.requested and self.process.poll() is None
+        return (not self.requested and not self.stop_requested and self.process.poll() is None
                 and self.ready_file.is_file())
 
     def pulse(self):
@@ -82,9 +88,33 @@ class CartBench:
         self.requested = True
         return True
 
+    def stop(self):
+        if self.process.poll() is None and not self.stop_requested:
+            self.stop_file.touch(mode=0o600)
+            self.stop_requested = True
+
+    def acknowledge_stop(self):
+        if not self.stopped_file.is_file():
+            return False
+        self.stopped_file.unlink()
+        self.requested = self.stop_requested = False
+        return True
+
     def close(self):
         try:
-            if self.requested:
+            if self.keep_connected:
+                deadline = time.monotonic() + 10
+                while (self.requested or self.stop_requested) and self.process.poll() is None:
+                    if self.acknowledge_stop():
+                        break
+                    if time.monotonic() >= deadline:
+                        print("ESP32 не подтвердила стоп. Выключите питание машинки.")
+                        break
+                    time.sleep(.05)
+                if self.process.poll() is None:
+                    self.process.terminate()
+                self.process.wait(timeout=2)
+            elif self.requested:
                 # The native helper owns the stop and acknowledgment after a trigger.
                 self.process.wait(timeout=12)
             else:
@@ -98,7 +128,7 @@ class CartBench:
 
 
 class LiveSession:
-    def __init__(self, mode, model, cart_name):
+    def __init__(self, mode, model, cart_name, *, exam=False, speed=30):
         self.mode = mode
         self.model = model
         self.cart_name = cart_name
@@ -111,6 +141,12 @@ class LiveSession:
         self.psd_timestamp = None
         self.psd_received = None
         self.notice = ""
+        self.exam = exam
+        self.speed = speed
+        self.training = None
+        self.training_pool = ThreadPoolExecutor(max_workers=1) if exam else None
+        self.last_contact = None
+        self.last_prediction = None
 
     def configure(self, channels, sample_rate):
         self.channels = channels
@@ -180,7 +216,10 @@ class LiveSession:
 
     def update_gate(self, now):
         was_armed = self.gate.deadline is not None
-        if self.gate.update(self.label if self.contact_ok(now) else None, now):
+        label = self.label if self.contact_ok(now) else None
+        if self.exam and self.bench is not None and self.bench.requested and label != 1:
+            self.stop_bench()
+        if self.gate.update(label, now):
             try:
                 requested = self.bench is not None and self.bench.pulse()
             except OSError as exc:
@@ -193,15 +232,31 @@ class LiveSession:
         elif was_armed and self.gate.deadline is None:
             self.notice = "Импульс отменен. Проверьте сигнал и снова подготовьте стенд."
 
+    def stop_bench(self):
+        self.gate.deadline = None
+        if self.bench is not None:
+            try:
+                self.bench.stop()
+                self.notice = "Останавливаем машинку. Ждем подтверждение ESP32."
+            except OSError as exc:
+                self.notice = "Команда стоп не передана. Выключите питание машинки."
+                print(self.notice, exc)
+
     def attach(self, figure):
         figure.canvas.manager.set_window_title("Neiry — живая сессия")
         figure.subplots_adjust(top=0.90)
-        self.status = figure.suptitle("Ожидаем ЭЭГ и спектр", fontsize=11)
+        if self.exam:
+            self.status = figure.text(.06, .82, "Ожидаем ЭЭГ и спектр", fontsize=15, va="top", linespacing=2)
+            figure.text(.06, .12, "1  Калибровка       2  Подключить машинку       3  Разрешить импульс       Esc  Стоп", fontsize=10, color="#52606b")
+        else:
+            self.status = figure.suptitle("Ожидаем ЭЭГ и спектр", fontsize=11)
         figure.canvas.mpl_connect("key_press_event", self.key_pressed)
 
     def key_pressed(self, event):
-        if event.key == "1":
-            if self.bench is None and self.recording_files is None:
+        if event.key == "escape":
+            self.stop_bench()
+        elif event.key == "1":
+            if self.bench is None and self.recording_files is None and self.training is None:
                 try:
                     self.start_recording()
                 except OSError as exc:
@@ -209,9 +264,11 @@ class LiveSession:
         elif event.key == "enter" and self.active_recording():
             self.recording.begin_block()
         elif event.key == "2":
-            if self.cart_name and self.bench is None and self.recording_files is None:
+            if self.model is None and self.exam:
+                self.notice = "Сначала завершите калибровку клавишей 1."
+            elif self.cart_name and self.bench is None and self.recording_files is None:
                 try:
-                    self.bench = CartBench(self.cart_name)
+                    self.bench = CartBench(self.cart_name, keep_connected=self.exam, speed=self.speed)
                     self.notice = "Ищем машинку и подтверждаем стоп."
                 except OSError as exc:
                     self.notice = f"Не удалось запустить Swift: {exc}"
@@ -231,6 +288,10 @@ class LiveSession:
             self.recording = recording
             self.recording_files = files.pop_all()
             self.notice = ""
+            if self.exam:
+                self.model = None
+                self.label = None
+                self.gate = PulseGate()
 
     def finish_recording(self):
         if self.recording_files is not None:
@@ -239,7 +300,11 @@ class LiveSession:
 
     def tick(self):
         now = time.monotonic()
-        if not self.contact_ok(now):
+        contact_ok = self.contact_ok(now)
+        if self.exam and contact_ok != self.last_contact:
+            print("ЭЭГ, спектр и контакт в норме." if contact_ok else "Ждем ЭЭГ, спектр и контакт T3, T4, O1, O2.")
+            self.last_contact = contact_ok
+        if not contact_ok:
             self.update_gate(now)
         if self.bench is not None:
             result = self.bench.process.poll()
@@ -250,6 +315,9 @@ class LiveSession:
                 self.bench.close()
                 self.bench = None
                 self.gate.deadline = None
+            elif self.bench.acknowledge_stop():
+                self.notice = "Стоп подтвержден ESP32. Связь с машинкой открыта."
+                print(self.notice)
             elif self.bench.ready() and self.gate.deadline is None:
                 if not self.notice.startswith(("Удерживайте", "Импульс отменен")):
                     self.notice = "Стоп подтвержден. Откройте глаза и нажмите 3, чтобы разрешить импульс."
@@ -261,45 +329,106 @@ class LiveSession:
                 self.finish_recording()
                 self.notice = ("Запись завершена. Графики продолжают работать."
                                if self.recording.done else f"Запись остановлена: {self.recording.error}")
-        contact = "контакт в норме" if self.contact_ok(now) else "ждем свежий сигнал"
+                if self.exam and self.recording.done:
+                    self.training = self.training_pool.submit(train, self.recording.path)
+                    self.notice = "Проверяем модель по контрольным блокам."
+        if self.training is not None and self.training.done():
+            training, self.training = self.training, None
+            try:
+                model = training.result()
+                target = self.recording.path / "model.json"
+                target.write_text(json.dumps(model, indent=2, ensure_ascii=False) + "\n")
+                if model["ready_for_pilot"]:
+                    self.model = model
+                    self.notice = "Калибровка пройдена. Нажмите 2, чтобы проверить связь и стоп."
+                else:
+                    self.notice = "Калибровка не прошла контрольные блоки. Нажмите 1 для новой попытки."
+                print("Модель:", target)
+                print("Контрольные блоки:", json.dumps(model["report"], ensure_ascii=False))
+            except (OSError, ValueError, KeyError) as exc:
+                self.notice = f"Ошибка калибровки: {exc}"
+            print(self.notice)
+        contact = "контакт в норме" if contact_ok else "ждем свежий сигнал"
         label = {0: "глаза открыты", 1: "глаза закрыты"}.get(self.label, "состояние глаз неизвестно")
         if self.model is None or not self.contact_ok(now):
             label = "просмотр"
+        if self.exam and label != self.last_prediction:
+            print("Состояние:", label)
+            self.last_prediction = label
         if self.gate.closed_since is not None and now - self.gate.closed_since >= HOLD_SECONDS:
             label += ". Критерий импульса выполнен."
         controls = "1 начать запись после согласия"
         if self.cart_name:
             controls += "\n2 подготовить стенд"
+        if self.exam and self.connected:
+            status_by_channel = []
+            for name in ("O1", "O2", "T3", "T4"):
+                resistance, timestamp = self.monitor.resistances.get(name, (None, 0))
+                if resistance is None or now - timestamp >= 3:
+                    status = "ждем"
+                else:
+                    status = f"{resistance / 1000:.0f} кОм" if math.isfinite(resistance) else "∞"
+                samples = self.monitor.raw_windows[name]
+                if now - self.monitor.last_eeg >= 2 or not samples:
+                    signal = "ждем"
+                elif max(samples) > min(samples):
+                    signal = "изменяется"
+                else:
+                    signal = "нет изменений"
+                status_by_channel.append(f"{name}  {status}   ЭЭГ {signal}")
+            contact += "\n" + "\n".join(status_by_channel)
         self.status.set_text(f"{contact}, {label}\n{self.notice or controls}")
 
     def close(self):
         try:
             if self.bench is not None:
+                if self.bench.requested:
+                    self.stop_bench()
                 self.bench.close()
         finally:
             self.finish_recording()
+            if self.training_pool is not None:
+                self.training_pool.shutdown(wait=True, cancel_futures=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--exam", action="store_true", help="Calibrate the current participant and prepare the cart")
+    parser.add_argument("--serial", help="Exact Headband serial, defaults to CAPSULE_SERIAL")
     parser.add_argument("--model", type=Path, help="Local model.json for this participant")
+    parser.add_argument("--preview-unvalidated", action="store_true", help="Preview an unvalidated model without connecting the cart")
+    parser.add_argument("--bench-unvalidated", action="store_true", help="Test an unvalidated model with one armed bench pulse")
     parser.add_argument("--car", help="Exact name of the cart on the bench (macOS)")
+    parser.add_argument("--speed", type=int, default=30, metavar="1–100", help="Exam pulse power in percent")
     args = parser.parse_args()
     mode = os.getenv("CAPSULE_DEVICE", "band")
+    if args.serial:
+        os.environ["CAPSULE_SERIAL"] = args.serial
+    if args.exam and (mode != "band" or (not args.car and not args.preview_unvalidated)):
+        parser.error("Для экзамена укажите физическую повязку и --car.")
+    if args.preview_unvalidated and (not args.model or args.car):
+        parser.error("Просмотр непроверенной модели требует --model и запуска без машинки.")
+    if args.bench_unvalidated and (not args.exam or not args.car or not args.model or args.preview_unvalidated):
+        parser.error("Проверка непроверенной модели требует --exam, --car и --model.")
+    if not 1 <= args.speed <= 100 or (not args.exam and args.speed != 30):
+        parser.error("--speed принимает 1–100 и доступен в режиме exam.")
     if mode == "band" and not os.getenv("CAPSULE_SERIAL"):
         parser.error("Укажите серийный номер повязки в CAPSULE_SERIAL.")
     if args.model and mode != "band":
         parser.error("Живая модель требует физическую повязку.")
-    if args.car and (args.model is None or sys.platform != "darwin"):
+    if args.car and ((args.model is None and not args.exam) or sys.platform != "darwin"):
         parser.error("Стенд требует модель и macOS.")
     model = json.loads(args.model.read_text()) if args.model else None
-    if args.model and (not isinstance(model, dict)
-                       or model.get("device") != "band" or not model.get("ready_for_pilot")):
+    if args.model and (not isinstance(model, dict) or model.get("device") != "band"
+                       or (not args.preview_unvalidated and not args.bench_unvalidated
+                           and not model.get("ready_for_pilot"))):
         parser.error("Требуется прошедшая проверку локальная модель для повязки.")
+    if args.bench_unvalidated:
+        print("Проверка модели на подставке. Возможны ложные команды; импульс разрешается вручную.")
 
     from lesson_2.eeg_progressbar_control import run_device
     with ExitStack() as files:
-        live = LiveSession(mode, model, args.car)
+        live = LiveSession(mode, model, args.car, exam=args.exam, speed=args.speed)
         files.callback(live.close)
         run_device(files, interaction=live)
 

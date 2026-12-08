@@ -8,9 +8,12 @@ private let notifyUUID = CBUUID(string: "6E400003-B5A3-F393-E0A9-E50E24DCCA9E")
 final class Bench: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     let name: String
     let trigger: String
+    let keepConnected: Bool
+    let speed: Int
     var pendingRead: CBCharacteristic?
     var pulseStarted = false
     var pulseStopped = false
+    var stopSent = false
     var waitingForTrigger = false
     var central: CBCentralManager!
     var found = [UUID: CBPeripheral]()
@@ -22,9 +25,11 @@ final class Bench: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     var deadline = Date().addingTimeInterval(37)
     let steps = [("T", "OK"), ("S", "ACK"), ("T", "OK"), ("T", "OK"), ("S", "ACK")]
 
-    init(name: String, trigger: String) {
+    init(name: String, trigger: String, keepConnected: Bool, speed: Int) {
         self.name = name
         self.trigger = trigger
+        self.keepConnected = keepConnected
+        self.speed = speed
         super.init()
         central = CBCentralManager(delegate: self, queue: nil,
                                    options: [CBCentralManagerOptionShowPowerAlertKey: false])
@@ -45,7 +50,7 @@ final class Bench: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             for device in manager.retrieveConnectedPeripherals(withServices: [uart]) where device.name == name {
                 found[device.identifier] = device
             }
-            manager.scanForPeripherals(withServices: nil)
+            manager.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
             DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
                 guard !self.finished else { return }
                 self.central.stopScan()
@@ -134,42 +139,79 @@ final class Bench: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         print(steps[step].0 + " → " + reply)
         step += 1
         if step == steps.count {
-            passed = true
-            finished = true
+            if keepConnected {
+                _ = FileManager.default.createFile(atPath: trigger + ".stopped", contents: nil)
+                pulseStarted = false
+                pulseStopped = false
+                stopSent = false
+                step = 3
+                prepare()
+            } else {
+                passed = true
+                finished = true
+            }
         } else if step == 3 && !pulseStarted {
-            waitingForTrigger = true
-            deadline = Date().addingTimeInterval(55)
-            _ = FileManager.default.createFile(atPath: trigger + ".ready", contents: nil)
-            print("READY: connection and stop acknowledged")
+            prepare()
         } else {
             send()
         }
     }
 
+    private func prepare() {
+        waitingForTrigger = true
+        deadline = Date().addingTimeInterval(keepConnected ? 1800 : 55)
+        _ = FileManager.default.createFile(atPath: trigger + ".ready", contents: nil)
+        print("READY: connection and stop acknowledged")
+    }
+
     func checkTrigger() {
+        let files = FileManager.default
+        if !finished && (waitingForTrigger || pulseStarted) && files.fileExists(atPath: trigger + ".stop") {
+            try? files.removeItem(atPath: trigger + ".stop")
+            if waitingForTrigger {
+                try? files.removeItem(atPath: trigger)
+                try? files.removeItem(atPath: trigger + ".ready")
+                waitingForTrigger = false
+                print("Pulse cancelled; verifying stop")
+                send()
+            } else if pulseStarted {
+                stopPulse()
+            }
+        }
         guard waitingForTrigger, !finished, FileManager.default.fileExists(atPath: trigger),
               let peer, let writer else { return }
         do { try FileManager.default.removeItem(atPath: trigger) } catch { fail(error.localizedDescription); return }
+        try? files.removeItem(atPath: trigger + ".ready")
         waitingForTrigger = false
         pulseStarted = true
         deadline = Date().addingTimeInterval(8)
-        print("Sending F,30 for 0.6 seconds")
-        peer.writeValue(Data("F,30".utf8), for: writer, type: .withResponse)
+        let command = "F,\(speed)"
+        print("Sending \(command) for up to 0.6 seconds")
+        peer.writeValue(Data(command.utf8), for: writer, type: .withResponse)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            guard !self.finished, peer.state == .connected else { return }
-            peer.writeValue(Data("S".utf8), for: writer, type: .withResponse)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                guard !self.finished else { return }
-                self.pulseStopped = true
-                self.send()
-            }
+            self.stopPulse()
         }
     }
 
+    private func stopPulse() {
+        guard !finished, !stopSent, let peer, let writer, peer.state == .connected else { return }
+        stopSent = true
+        print("Sending stop")
+        peer.writeValue(Data("S".utf8), for: writer, type: .withResponse)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            guard !self.finished else { return }
+            self.pulseStopped = true
+            self.send()
+        }
+    }
 }
 
-guard CommandLine.arguments.count == 3 else { exit(2) }
-let bench = Bench(name: CommandLine.arguments[1], trigger: CommandLine.arguments[2])
+let arguments = CommandLine.arguments
+guard arguments.count == 3 || arguments.count == 5 else { exit(2) }
+let keepConnected = arguments.count == 5
+let speed = keepConnected ? Int(arguments[4]) : 30
+guard let speed, (1...100).contains(speed), !keepConnected || arguments[3] == "--keep-connected" else { exit(2) }
+let bench = Bench(name: arguments[1], trigger: arguments[2], keepConnected: keepConnected, speed: speed)
 while Date() < bench.deadline && !bench.finished {
     RunLoop.current.run(until: Date().addingTimeInterval(0.1))
     bench.checkTrigger()
