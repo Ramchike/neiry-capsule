@@ -53,7 +53,7 @@ function update(state){
   }
   const warning = calibrated && state.ready_for_pilot === false ? 'Ответы нестабильны. Рекомендуется откалибровать заново.' : '';
   const needsSignal = active && !state.calibration_running && !state.signal_good;
-  setText('message', needsSignal ? `${state.message || ''} Дождитесь сигнала и контакта электродов.` : (warning || state.message || 'Ожидаем данные'));
+  setText('message', needsSignal ? `${state.message || ''} Дождитесь сигнала и контакта электродов.` : ([warning, state.message].filter(Boolean).join(' ') || 'Ожидаем данные'));
   setText('footer-band',state.band_connected?'Повязка подключена':'Повязка не подключена');
   setText('footer-car',carConnected?'Машинка подключена':'Машинка не подключена');
   setText('footer-sync',calibrated ? (state.sync?'Синхронизация включена':'Синхронизация выключена') : '');
