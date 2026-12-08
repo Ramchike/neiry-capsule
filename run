@@ -4,6 +4,7 @@ cd "$(dirname "$0")" || exit 1
 args=()
 case "${1:-}" in
     control) script=control; shift; args=("$@") ;;
+    dashboard) script=dashboard; shift; args=("$@") ;;
     setup)
         sdk=${2:-course/upstream/CapsuleSDK}
         if [[ $(uname -s) != Darwin || $(uname -m) != arm64 ]]; then
@@ -47,7 +48,7 @@ case "${1:-}" in
     psd) script=plot_psd ;;
     alpha) script=plot_alpha_power ;;
     progress) script=eeg_progressbar_control ;;
-    *) echo "Использование: ./run {setup|control|exam|fit|live|session|train|car|simulate|drive|eeg|psd|alpha|progress}" >&2; exit 2 ;;
+    *) echo "Использование: ./run {setup|control|dashboard|exam|fit|live|session|train|car|simulate|drive|eeg|psd|alpha|progress}" >&2; exit 2 ;;
 esac
 if [[ ! -x .venv/bin/python ]]; then
     echo "Сначала выполните ./run setup /путь/к/CapsuleSDK." >&2
