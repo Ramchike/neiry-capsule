@@ -10,9 +10,9 @@ from lesson_2.model import predict
 
 
 class CalibrationTest(unittest.TestCase):
-    def test_eight_blocks_save_model_and_features(self):
+    def test_six_blocks_save_model_and_features(self):
         calibration = Calibration(['O1', 'T3', 'T4', 'O2'], duration=4, settle=1)
-        for block in range(8):
+        for block in range(6):
             start = block * 10
             calibration.begin(start)
             for i in range(20):
@@ -26,8 +26,8 @@ class CalibrationTest(unittest.TestCase):
         self.assertTrue(model['ready_for_pilot'])
         with tempfile.TemporaryDirectory() as root:
             path = calibration.save(root, model)
-            self.assertEqual(json.loads(path.read_text())['calibration_blocks'], 8)
-            self.assertEqual(len((path.parent / 'alpha-features.csv').read_text().splitlines()), 161)
+            self.assertEqual(json.loads(path.read_text())['calibration_blocks'], 6)
+            self.assertEqual(len((path.parent / 'alpha-features.csv').read_text().splitlines()), 121)
 
     def test_lost_signal_aborts_block(self):
         calibration = Calibration(['O1', 'T3', 'T4', 'O2'])

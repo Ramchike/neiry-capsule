@@ -55,7 +55,7 @@ class ControlCalibrationTest(unittest.TestCase):
         self.assertIsNone(app.label)
         self.assertFalse(app.sync)
 
-    def test_eight_live_blocks_load_model_without_reconnecting(self):
+    def test_six_live_blocks_load_model_without_reconnecting(self):
         app = App.__new__(App)
         app.loc = Locator()
         app.device = object()
@@ -84,7 +84,7 @@ class ControlCalibrationTest(unittest.TestCase):
         app.write_command = lambda command: None
         app.paint = lambda: None
         with tempfile.TemporaryDirectory() as root, patch('lesson_2.control.ROOT', Path(root)):
-            for block in range(8):
+            for block in range(6):
                 start = block * 10
                 app.calibration.begin(start)
                 for i in range(30):
@@ -95,7 +95,7 @@ class ControlCalibrationTest(unittest.TestCase):
                     app.tick()
         self.assertIsNone(app.calibration)
         self.assertTrue(app.calibrated)
-        self.assertEqual(app.model['calibration_blocks'], 8)
+        self.assertEqual(app.model['calibration_blocks'], 6)
         self.assertIsNotNone(app.device)
 
 

@@ -1,0 +1,5 @@
+f82741f7d6a10ef2f349ba0a04d6ad0394c41c17afd846a65d0c96ec5b1bcb40  datasets/2026-12-08-session/eeg.csv.gz
+336b51f0c657a69f12f5a801e562a19a243559bb0db719950f52ba8052333f4e  datasets/2026-12-08-session/contacts.csv.gz
+6383eefec74517ff1e37ebc8ad61c9b19dcb7ae88621cacbb5bf79ac29f24d2d  datasets/2026-12-08-session/events.csv
+3d469f1047269bb52595f29a4c8bc485907d133741070354f01e815271a1a6e4  datasets/2026-12-08-session/summary.json
+1f73c6230dd06d1d155d23cb704368753c0b5db0a1cf37d7cbd71678764d1e8f  datasets/2026-12-08-session/observations.txt
