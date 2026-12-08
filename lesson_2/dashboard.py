@@ -63,6 +63,7 @@ class ControllerWorker:
                  'band_connected': app.connected, 'car_status': app.car_status(), 'sync': app.sync,
                  'calibrated': app.calibrated, 'calibration_active': app.calibration is not None,
                  'calibration_block': app.calibration.block + 1 if app.calibration else None,
+                 'calibration_running': app.calibration.started is not None if app.calibration else False,
                  'label': app.label if signal_good else None, 'signal_good': signal_good,
                  'command': app.last_command, 'sensors': sensors, 'message': app.message,
                  'ready_for_pilot': app.model.get('ready_for_pilot') if app.calibrated and app.model else None,

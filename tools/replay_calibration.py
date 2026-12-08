@@ -18,7 +18,7 @@ NAMES = (('open_1', 'closed_1'), ('open_2', 'closed_2'), ('test_open', 'test_clo
 CHANNELS = ['O1', 'T3', 'T4', 'O2']
 
 
-def main():
+def load_spectra():
     groups = {name: [] for pair in NAMES for name in pair}
     with gzip.open(DATA / 'eeg.csv.gz', 'rt', newline='') as f:
         for row in csv.DictReader(f):
@@ -38,6 +38,11 @@ def main():
             power = (abs(np.fft.rfft(window, axis=0)) ** 2).T
             windows.append((end / fs, features(np.fft.rfftfreq(2 * fs, 1 / fs), power)))
         spectra[name] = windows
+    return spectra
+
+
+def main():
+    spectra = load_spectra()
     results = []
     for order in itertools.permutations(range(3)):
         calibration = Calibration(CHANNELS)

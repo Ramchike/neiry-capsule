@@ -31,15 +31,11 @@
     </nav>
     <section id="control" class="panel-view">
       <div class="console">
-        <p class="eyebrow">СОСТОЯНИЕ ГЛАЗ</p>
-        <h2 id="eyes" aria-live="polite">Ожидаем сигнал</h2>
-        <p class="command-line">Машинка: <strong id="command">стоп</strong></p>
-        <div class="hero-actions"><button id="toggle" class="button primary large" data-action="toggle">Включить синхронизацию</button><span id="footer-sync">Синхронизация выключена</span></div>
+        <h2 id="eyes" aria-live="polite">Подключите устройства</h2>
+        <p id="message" aria-live="polite">Найдите и выберите повязку и машинку</p>
+        <p id="command-line" class="command-line" hidden>Машинка: <strong id="command">стоп</strong></p>
+        <div class="hero-actions"><button id="toggle" class="button primary large" data-action="open_connection">Подключение</button><span id="footer-sync"></span><button id="recalibrate" class="button secondary" data-action="calibrate" hidden>Откалибровать заново</button></div>
       </div>
-      <section class="calibration" aria-labelledby="calibration-title">
-        <div><p class="eyebrow">КАЛИБРОВКА <span id="block-count">6 БЛОКОВ</span></p><h2 id="calibration-title">Калибровка</h2><strong id="calibration-status">Ожидает калибровки</strong><p id="message" aria-live="polite">Найдите устройства и выберите нужные</p></div>
-        <div class="action-row"><button class="button secondary" data-action="calibrate">Калибровка</button><button class="button secondary" data-action="begin_block">Начать блок</button></div>
-      </section>
     </section>
     <section id="signal" class="panel-view" hidden>
       <div class="section-title"><div><h2>Датчики повязки</h2><p>Контакт и альфа-мощность 8–13 Гц</p></div></div>

@@ -40,13 +40,12 @@ case "${1:-}" in
             .venv/bin/python -m ensurepip || exit 1
         fi
         .venv/bin/python -m pip install -r requirements.txt || exit 1
-        exec .venv/bin/python -c 'from pathlib import Path; import matplotlib, numpy; from CapsuleSDK.Capsule import Capsule; Capsule(str(Path("CapsuleSDK/libCapsuleClient.dylib").absolute())); print("SDK и зависимости готовы. Команда для запуска: ./run control")'
+        exec .venv/bin/python -c 'from pathlib import Path; import matplotlib, numpy; from CapsuleSDK.Capsule import Capsule; Capsule(str(Path("CapsuleSDK/libCapsuleClient.dylib").absolute())); print("SDK и зависимости готовы. Команда для запуска: ./run dashboard")'
         ;;
     exam) script=live; shift; args=(--exam "$@") ;;
     live) script=live; shift; args=("$@") ;;
     train) script=model; shift; args=("$@") ;;
     car) script=car; shift; args=("$@") ;;
-    simulate) script=simulate ;;
     drive) export CAPSULE_MODEL="${2:?Укажите путь к model.json}"; script=eeg_progressbar_control ;;
     session) script=eeg_progressbar_control; export CAPSULE_GUIDED=1 ;;
     fit) script=fit ;;
@@ -54,7 +53,7 @@ case "${1:-}" in
     psd) script=plot_psd ;;
     alpha) script=plot_alpha_power ;;
     progress) script=eeg_progressbar_control ;;
-    *) echo "Использование: ./run {setup|control|dashboard|exam|fit|live|session|train|car|simulate|drive|eeg|psd|alpha|progress}" >&2; exit 2 ;;
+    *) echo "Использование: ./run {setup|control|dashboard|exam|fit|live|session|train|car|drive|eeg|psd|alpha|progress}" >&2; exit 2 ;;
 esac
 if [[ ! -x .venv/bin/python ]]; then
     echo "Сначала выполните ./run setup /путь/к/CapsuleSDK." >&2
