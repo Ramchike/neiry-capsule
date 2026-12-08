@@ -1,0 +1,374 @@
+{
+  "method": "two-second non-overlapping Hann windows of processed EEG, first two seconds omitted, leave-one-open/closed-pair-out; selection is exploratory",
+  "variants": {
+    "alpha_8_13_occipital": {
+      "balanced_block_accuracy": 0.7778,
+      "folds": [
+        {
+          "open_1": {
+            "windows": 9,
+            "accuracy": 0.5556,
+            "longest_error_s": 6
+          },
+          "closed_1": {
+            "windows": 9,
+            "accuracy": 0.6667,
+            "longest_error_s": 4
+          }
+        },
+        {
+          "open_2": {
+            "windows": 9,
+            "accuracy": 0.7778,
+            "longest_error_s": 2
+          },
+          "closed_2": {
+            "windows": 9,
+            "accuracy": 0.8889,
+            "longest_error_s": 2
+          }
+        },
+        {
+          "test_open": {
+            "windows": 9,
+            "accuracy": 1.0,
+            "longest_error_s": 0
+          },
+          "test_closed": {
+            "windows": 9,
+            "accuracy": 0.7778,
+            "longest_error_s": 2
+          }
+        }
+      ]
+    },
+    "alpha_8_13_all": {
+      "balanced_block_accuracy": 0.7408,
+      "folds": [
+        {
+          "open_1": {
+            "windows": 9,
+            "accuracy": 0.5556,
+            "longest_error_s": 6
+          },
+          "closed_1": {
+            "windows": 9,
+            "accuracy": 0.6667,
+            "longest_error_s": 4
+          }
+        },
+        {
+          "open_2": {
+            "windows": 9,
+            "accuracy": 0.6667,
+            "longest_error_s": 2
+          },
+          "closed_2": {
+            "windows": 9,
+            "accuracy": 0.8889,
+            "longest_error_s": 2
+          }
+        },
+        {
+          "test_open": {
+            "windows": 9,
+            "accuracy": 1.0,
+            "longest_error_s": 0
+          },
+          "test_closed": {
+            "windows": 9,
+            "accuracy": 0.6667,
+            "longest_error_s": 2
+          }
+        }
+      ]
+    },
+    "alpha_8_13_temporal": {
+      "balanced_block_accuracy": 0.5741,
+      "folds": [
+        {
+          "open_1": {
+            "windows": 9,
+            "accuracy": 0.3333,
+            "longest_error_s": 8
+          },
+          "closed_1": {
+            "windows": 9,
+            "accuracy": 0.2222,
+            "longest_error_s": 10
+          }
+        },
+        {
+          "open_2": {
+            "windows": 9,
+            "accuracy": 0.6667,
+            "longest_error_s": 2
+          },
+          "closed_2": {
+            "windows": 9,
+            "accuracy": 0.6667,
+            "longest_error_s": 4
+          }
+        },
+        {
+          "test_open": {
+            "windows": 9,
+            "accuracy": 1.0,
+            "longest_error_s": 0
+          },
+          "test_closed": {
+            "windows": 9,
+            "accuracy": 0.5556,
+            "longest_error_s": 2
+          }
+        }
+      ]
+    },
+    "theta_4_8_occipital": {
+      "balanced_block_accuracy": 0.3889,
+      "folds": [
+        {
+          "open_1": {
+            "windows": 9,
+            "accuracy": 0.5556,
+            "longest_error_s": 4
+          },
+          "closed_1": {
+            "windows": 9,
+            "accuracy": 0.2222,
+            "longest_error_s": 10
+          }
+        },
+        {
+          "open_2": {
+            "windows": 9,
+            "accuracy": 0.4444,
+            "longest_error_s": 8
+          },
+          "closed_2": {
+            "windows": 9,
+            "accuracy": 0.3333,
+            "longest_error_s": 6
+          }
+        },
+        {
+          "test_open": {
+            "windows": 9,
+            "accuracy": 0.2222,
+            "longest_error_s": 10
+          },
+          "test_closed": {
+            "windows": 9,
+            "accuracy": 0.5556,
+            "longest_error_s": 4
+          }
+        }
+      ]
+    },
+    "low_alpha_8_10_occipital": {
+      "balanced_block_accuracy": 0.8148,
+      "folds": [
+        {
+          "open_1": {
+            "windows": 9,
+            "accuracy": 0.6667,
+            "longest_error_s": 2
+          },
+          "closed_1": {
+            "windows": 9,
+            "accuracy": 0.7778,
+            "longest_error_s": 2
+          }
+        },
+        {
+          "open_2": {
+            "windows": 9,
+            "accuracy": 0.7778,
+            "longest_error_s": 2
+          },
+          "closed_2": {
+            "windows": 9,
+            "accuracy": 0.8889,
+            "longest_error_s": 2
+          }
+        },
+        {
+          "test_open": {
+            "windows": 9,
+            "accuracy": 1.0,
+            "longest_error_s": 0
+          },
+          "test_closed": {
+            "windows": 9,
+            "accuracy": 0.7778,
+            "longest_error_s": 2
+          }
+        }
+      ]
+    },
+    "high_alpha_10_13_occipital": {
+      "balanced_block_accuracy": 0.5741,
+      "folds": [
+        {
+          "open_1": {
+            "windows": 9,
+            "accuracy": 0.3333,
+            "longest_error_s": 8
+          },
+          "closed_1": {
+            "windows": 9,
+            "accuracy": 0.5556,
+            "longest_error_s": 4
+          }
+        },
+        {
+          "open_2": {
+            "windows": 9,
+            "accuracy": 0.5556,
+            "longest_error_s": 2
+          },
+          "closed_2": {
+            "windows": 9,
+            "accuracy": 0.5556,
+            "longest_error_s": 4
+          }
+        },
+        {
+          "test_open": {
+            "windows": 9,
+            "accuracy": 1.0,
+            "longest_error_s": 0
+          },
+          "test_closed": {
+            "windows": 9,
+            "accuracy": 0.4444,
+            "longest_error_s": 6
+          }
+        }
+      ]
+    },
+    "wide_6_14_occipital": {
+      "balanced_block_accuracy": 0.7408,
+      "folds": [
+        {
+          "open_1": {
+            "windows": 9,
+            "accuracy": 0.6667,
+            "longest_error_s": 2
+          },
+          "closed_1": {
+            "windows": 9,
+            "accuracy": 0.6667,
+            "longest_error_s": 4
+          }
+        },
+        {
+          "open_2": {
+            "windows": 9,
+            "accuracy": 0.6667,
+            "longest_error_s": 2
+          },
+          "closed_2": {
+            "windows": 9,
+            "accuracy": 0.7778,
+            "longest_error_s": 2
+          }
+        },
+        {
+          "test_open": {
+            "windows": 9,
+            "accuracy": 1.0,
+            "longest_error_s": 0
+          },
+          "test_closed": {
+            "windows": 9,
+            "accuracy": 0.6667,
+            "longest_error_s": 2
+          }
+        }
+      ]
+    },
+    "beta_13_30_occipital": {
+      "balanced_block_accuracy": 0.5926,
+      "folds": [
+        {
+          "open_1": {
+            "windows": 9,
+            "accuracy": 0.8889,
+            "longest_error_s": 2
+          },
+          "closed_1": {
+            "windows": 9,
+            "accuracy": 0.4444,
+            "longest_error_s": 6
+          }
+        },
+        {
+          "open_2": {
+            "windows": 9,
+            "accuracy": 0.3333,
+            "longest_error_s": 6
+          },
+          "closed_2": {
+            "windows": 9,
+            "accuracy": 0.5556,
+            "longest_error_s": 6
+          }
+        },
+        {
+          "test_open": {
+            "windows": 9,
+            "accuracy": 0.5556,
+            "longest_error_s": 6
+          },
+          "test_closed": {
+            "windows": 9,
+            "accuracy": 0.7778,
+            "longest_error_s": 4
+          }
+        }
+      ]
+    },
+    "alpha_beta_ratio_occipital": {
+      "balanced_block_accuracy": 0.7963,
+      "folds": [
+        {
+          "open_1": {
+            "windows": 9,
+            "accuracy": 0.5556,
+            "longest_error_s": 2
+          },
+          "closed_1": {
+            "windows": 9,
+            "accuracy": 0.6667,
+            "longest_error_s": 4
+          }
+        },
+        {
+          "open_2": {
+            "windows": 9,
+            "accuracy": 0.7778,
+            "longest_error_s": 2
+          },
+          "closed_2": {
+            "windows": 9,
+            "accuracy": 0.8889,
+            "longest_error_s": 2
+          }
+        },
+        {
+          "test_open": {
+            "windows": 9,
+            "accuracy": 1.0,
+            "longest_error_s": 0
+          },
+          "test_closed": {
+            "windows": 9,
+            "accuracy": 0.8889,
+            "longest_error_s": 2
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "channels": [
+    "O1",
+    "T3",
+    "T4",
+    "O2"
+  ],
+  "sample_rate_hz": 250.0,
+  "device": "band",
+  "started_at": "2026-12-08T17:18:42.611230+03:00",
+  "completed": true,
+  "error": null,
+  "threshold_V2": 1.285976064149221e-11,
+  "eeg_samples": 41951,
+  "psd_packets": 4198,
+  "blocks": {
+    "open_1": {
+      "packets": 505,
+      "median_alpha_V2": 1.5892276422983063e-11,
+      "fraction_at_or_above_threshold": 0.5742574257425742
+    },
+    "closed_1": {
+      "packets": 503,
+      "median_alpha_V2": 1.4256540068390809e-11,
+      "fraction_at_or_above_threshold": 0.6759443339960238
+    },
+    "open_2": {
+      "packets": 505,
+      "median_alpha_V2": 9.266455806716736e-12,
+      "fraction_at_or_above_threshold": 0.031683168316831684
+    },
+    "closed_2": {
+      "packets": 505,
+      "median_alpha_V2": 1.6758612307578292e-11,
+      "fraction_at_or_above_threshold": 0.9386138613861386
+    },
+    "test_open": {
+      "packets": 502,
+      "median_alpha_V2": 7.31955646699117e-12,
+      "fraction_at_or_above_threshold": 0.11155378486055777
+    },
+    "test_closed": {
+      "packets": 505,
+      "median_alpha_V2": 1.6737538931413573e-11,
+      "fraction_at_or_above_threshold": 0.9663366336633663
+    }
+  }
+}

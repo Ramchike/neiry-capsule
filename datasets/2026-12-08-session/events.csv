@@ -1,0 +1,15 @@
+elapsed_s,event,block
+0.001,session_start,waiting
+5.913,begin,open_1
+26.023,end,open_1
+32.112,begin,closed_1
+52.175,end,closed_1
+57.321,begin,open_2
+77.38,end,open_2
+87.14,begin,closed_2
+107.182,end,closed_2
+113.812,begin,test_open
+133.872,end,test_open
+148.584,begin,test_closed
+168.696,end,test_closed
+168.711,session_end,waiting
