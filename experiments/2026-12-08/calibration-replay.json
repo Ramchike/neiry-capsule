@@ -1,0 +1,269 @@
+{
+  "method": "Replay of reconstructed spectra from first 10 seconds of each recorded block, not Capsule SDK PSD or BLE",
+  "runs": [
+    {
+      "pair_order": [
+        0,
+        1,
+        2
+      ],
+      "held_out": [
+        "test_open",
+        "test_closed"
+      ],
+      "report": {
+        "1": {
+          "packets": 14,
+          "accuracy": 0.7142857142857143,
+          "longest_error_s": 1.5
+        },
+        "2": {
+          "packets": 14,
+          "accuracy": 0.7857142857142857,
+          "longest_error_s": 1.0
+        },
+        "3": {
+          "packets": 14,
+          "accuracy": 0.7857142857142857,
+          "longest_error_s": 0.5
+        },
+        "4": {
+          "packets": 14,
+          "accuracy": 0.8571428571428571,
+          "longest_error_s": 0.5
+        },
+        "5": {
+          "packets": 14,
+          "accuracy": 1.0,
+          "longest_error_s": 0.0
+        },
+        "6": {
+          "packets": 14,
+          "accuracy": 0.8571428571428571,
+          "longest_error_s": 0.0
+        }
+      },
+      "ready_for_pilot": true
+    },
+    {
+      "pair_order": [
+        0,
+        2,
+        1
+      ],
+      "held_out": [
+        "open_2",
+        "closed_2"
+      ],
+      "report": {
+        "1": {
+          "packets": 14,
+          "accuracy": 0.7142857142857143,
+          "longest_error_s": 1.5
+        },
+        "2": {
+          "packets": 14,
+          "accuracy": 0.7857142857142857,
+          "longest_error_s": 1.0
+        },
+        "3": {
+          "packets": 14,
+          "accuracy": 1.0,
+          "longest_error_s": 0.0
+        },
+        "4": {
+          "packets": 14,
+          "accuracy": 0.9285714285714286,
+          "longest_error_s": 0.0
+        },
+        "5": {
+          "packets": 14,
+          "accuracy": 0.7142857142857143,
+          "longest_error_s": 1.0
+        },
+        "6": {
+          "packets": 14,
+          "accuracy": 0.8571428571428571,
+          "longest_error_s": 0.5
+        }
+      },
+      "ready_for_pilot": false
+    },
+    {
+      "pair_order": [
+        1,
+        0,
+        2
+      ],
+      "held_out": [
+        "test_open",
+        "test_closed"
+      ],
+      "report": {
+        "1": {
+          "packets": 14,
+          "accuracy": 0.7857142857142857,
+          "longest_error_s": 0.5
+        },
+        "2": {
+          "packets": 14,
+          "accuracy": 0.8571428571428571,
+          "longest_error_s": 0.5
+        },
+        "3": {
+          "packets": 14,
+          "accuracy": 0.7142857142857143,
+          "longest_error_s": 1.5
+        },
+        "4": {
+          "packets": 14,
+          "accuracy": 0.7857142857142857,
+          "longest_error_s": 1.0
+        },
+        "5": {
+          "packets": 14,
+          "accuracy": 1.0,
+          "longest_error_s": 0.0
+        },
+        "6": {
+          "packets": 14,
+          "accuracy": 0.8571428571428571,
+          "longest_error_s": 0.0
+        }
+      },
+      "ready_for_pilot": true
+    },
+    {
+      "pair_order": [
+        1,
+        2,
+        0
+      ],
+      "held_out": [
+        "open_1",
+        "closed_1"
+      ],
+      "report": {
+        "1": {
+          "packets": 14,
+          "accuracy": 0.7142857142857143,
+          "longest_error_s": 1.0
+        },
+        "2": {
+          "packets": 14,
+          "accuracy": 0.8571428571428571,
+          "longest_error_s": 0.5
+        },
+        "3": {
+          "packets": 14,
+          "accuracy": 1.0,
+          "longest_error_s": 0.0
+        },
+        "4": {
+          "packets": 14,
+          "accuracy": 0.9285714285714286,
+          "longest_error_s": 0.0
+        },
+        "5": {
+          "packets": 14,
+          "accuracy": 0.7142857142857143,
+          "longest_error_s": 1.5
+        },
+        "6": {
+          "packets": 14,
+          "accuracy": 0.6428571428571429,
+          "longest_error_s": 2.0
+        }
+      },
+      "ready_for_pilot": false
+    },
+    {
+      "pair_order": [
+        2,
+        0,
+        1
+      ],
+      "held_out": [
+        "open_2",
+        "closed_2"
+      ],
+      "report": {
+        "1": {
+          "packets": 14,
+          "accuracy": 1.0,
+          "longest_error_s": 0.0
+        },
+        "2": {
+          "packets": 14,
+          "accuracy": 0.9285714285714286,
+          "longest_error_s": 0.0
+        },
+        "3": {
+          "packets": 14,
+          "accuracy": 0.7142857142857143,
+          "longest_error_s": 1.5
+        },
+        "4": {
+          "packets": 14,
+          "accuracy": 0.7857142857142857,
+          "longest_error_s": 1.0
+        },
+        "5": {
+          "packets": 14,
+          "accuracy": 0.7142857142857143,
+          "longest_error_s": 1.0
+        },
+        "6": {
+          "packets": 14,
+          "accuracy": 0.8571428571428571,
+          "longest_error_s": 0.5
+        }
+      },
+      "ready_for_pilot": false
+    },
+    {
+      "pair_order": [
+        2,
+        1,
+        0
+      ],
+      "held_out": [
+        "open_1",
+        "closed_1"
+      ],
+      "report": {
+        "1": {
+          "packets": 14,
+          "accuracy": 1.0,
+          "longest_error_s": 0.0
+        },
+        "2": {
+          "packets": 14,
+          "accuracy": 0.9285714285714286,
+          "longest_error_s": 0.0
+        },
+        "3": {
+          "packets": 14,
+          "accuracy": 0.7142857142857143,
+          "longest_error_s": 1.0
+        },
+        "4": {
+          "packets": 14,
+          "accuracy": 0.8571428571428571,
+          "longest_error_s": 0.5
+        },
+        "5": {
+          "packets": 14,
+          "accuracy": 0.7142857142857143,
+          "longest_error_s": 1.5
+        },
+        "6": {
+          "packets": 14,
+          "accuracy": 0.6428571428571429,
+          "longest_error_s": 2.0
+        }
+      },
+      "ready_for_pilot": false
+    }
+  ]
+}

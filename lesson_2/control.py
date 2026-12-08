@@ -65,6 +65,7 @@ class App:
         self.monitor = None
         self.label = None
         self.last_psd = 0
+        self.last_alpha = {}
         self.last_timestamp = None
         self.sync = False
         self.last_command = 'S'
@@ -94,13 +95,16 @@ class App:
         os.chmod(self.log.name, 0o600)
         self.figure = plt.figure(figsize=(13, 8), facecolor='#f6f7f8')
         self.figure.canvas.manager.set_window_title('Neiry Car')
-        self.figure.text(.05, .94, 'Neiry Car', fontsize=24, weight='bold', color='#19242c')
-        self.figure.text(.05, .85, 'Повязка', fontsize=13, weight='bold', color='#19242c')
-        self.figure.text(.33, .85, 'Машинка', fontsize=13, weight='bold', color='#19242c')
-        self.figure.text(.64, .85, 'Электроды', fontsize=13, weight='bold', color='#19242c')
-        self.info = self.figure.text(.05, .40, '', fontsize=11, va='top', linespacing=1.5, color='#24333c')
-        self.sensors = self.figure.text(.64, .79, '', fontsize=11, va='top', linespacing=2.0, color='#24333c')
-        head = self.figure.add_axes([.85, .60, .12, .22])
+        self.figure.text(.05, .93, 'Neiry Car', fontsize=23, weight='bold', color='#19242c')
+        self.figure.text(.05, .885, 'Подключение  /  Калибровка  /  Управление', fontsize=10, color='#667782')
+        self.figure.text(.05, .815, 'Повязка', fontsize=13, weight='bold', color='#19242c')
+        self.figure.text(.34, .815, 'Машинка', fontsize=13, weight='bold', color='#19242c')
+        self.figure.text(.70, .815, 'Электроды', fontsize=13, weight='bold', color='#19242c')
+        self.info = self.figure.text(.05, .57, '', fontsize=11, va='top', linespacing=1.5, color='#24333c')
+        self.figure.text(.70, .785, 'контакт кОм / альфа мкВ²', fontsize=8, color='#667782')
+        self.sensors = self.figure.text(.70, .75, '', fontsize=11, va='top', linespacing=2.0, color='#24333c')
+        head = self.figure.add_axes([.79, .46, .14, .16])
+        self.head = head
         head.set(xlim=(0, 1), ylim=(0, 1), aspect='equal')
         head.axis('off')
         head.add_patch(Ellipse((.5, .5), .7, .85, facecolor='#e5ebee', edgecolor='#aab8bf'))
@@ -111,21 +115,21 @@ class App:
             head.add_patch(mark)
             head.text(position[0], position[1], name, ha='center', va='center', fontsize=5, color='white')
             self.sensor_marks[name] = mark
-        self.state = self.figure.text(.05, .28, '', fontsize=12, va='top', linespacing=1.15, color='#24333c')
+        self.state = self.figure.text(.05, .285, '', fontsize=12, va='top', linespacing=1.15, color='#24333c')
         self.buttons = []
-        self.band_selector = self.button(.05, .77, .24, 'Выбрать повязку', lambda event: self.open_list('band'))
-        self.car_selector = self.button(.33, .77, .27, 'Выбрать машинку', lambda event: self.open_list('car'))
-        self.band_buttons = [self.button(.05, .70 - i * .055, .24, '—', lambda event, n=i: self.choose_band(n)) for i in range(4)]
-        self.car_buttons = [self.button(.33, .70 - i * .055, .27, '—', lambda event, n=i: self.choose_car(n)) for i in range(4)]
-        self.band_count = self.figure.text(.05, .48, '', fontsize=9, color='#667782')
-        self.car_count = self.figure.text(.33, .48, '', fontsize=9, color='#667782')
-        self.button(.64, .45, .13, 'Найти', self.scan)
-        self.button(.79, .45, .16, 'Подключить', self.connect)
-        self.button(.81, .37, .15, 'Отключить', self.disconnect)
-        self.button(.64, .28, .15, 'Калибровка', self.calibrate)
-        self.button(.81, .28, .15, 'Начать блок', self.begin_block)
-        self.sync_button = self.button(.05, .04, .28, 'Синхронизация', self.toggle)
-        self.button(.35, .04, .13, 'Стоп', self.stop)
+        self.band_selector = self.button(.05, .745, .25, 'Выбрать повязку', lambda event: self.open_list('band'))
+        self.car_selector = self.button(.34, .745, .25, 'Выбрать машинку', lambda event: self.open_list('car'))
+        self.band_buttons = [self.button(.05, .68 - i * .055, .25, '—', lambda event, n=i: self.choose_band(n)) for i in range(4)]
+        self.car_buttons = [self.button(.34, .68 - i * .055, .25, '—', lambda event, n=i: self.choose_car(n)) for i in range(4)]
+        self.band_count = self.figure.text(.05, .49, '', fontsize=9, color='#667782')
+        self.car_count = self.figure.text(.34, .49, '', fontsize=9, color='#667782')
+        self.button(.05, .40, .25, 'Найти', self.scan)
+        self.button(.34, .40, .25, 'Подключить', self.connect)
+        self.button(.70, .40, .25, 'Отключить', self.disconnect)
+        self.button(.05, .33, .25, 'Калибровка', self.calibrate)
+        self.button(.34, .33, .25, 'Начать блок', self.begin_block)
+        self.sync_button = self.button(.05, .07, .25, 'Синхронизация', self.toggle)
+        self.button(.34, .07, .25, 'Стоп', self.stop)
         self.figure.canvas.mpl_connect('close_event', self.close)
         self.figure.canvas.mpl_connect('scroll_event', self.scroll)
         self.figure.canvas.mpl_connect('resize_event', self.resize)
@@ -219,6 +223,7 @@ class App:
             button.label.set_fontsize(10 * scale)
         for text in (self.info, self.state, self.sensors):
             text.set_fontsize(11 * scale)
+        self.head.set_visible(width >= 850)
         self.band_count.set_fontsize(9 * scale)
         self.car_count.set_fontsize(9 * scale)
 
@@ -367,6 +372,7 @@ class App:
         try:
             values = features(frequencies, spectra)
             self.label = predict(self.model, values) if self.model is not None else None
+            self.last_alpha = dict(zip(self.channels, (math.exp(float(v)) * 1e12 for v in values)))
             self.last_psd = now
             if self.calibration is not None:
                 self.calibration.record(values, now)
@@ -439,9 +445,9 @@ class App:
                     self.calibrated = True
                     report = model['report']
                     result = 'Калибровка готова' if model['ready_for_pilot'] else 'Ответы нестабильны'
-                    self.message = (f"{result}. Открыты {report['7']['accuracy']:.0%}, "
-                                    f"закрыты {report['8']['accuracy']:.0%}. "
-                                    f"Ошибка до {max(report['7']['longest_error_s'], report['8']['longest_error_s']):.1f} с")
+                    self.message = (f"{result}. Открыты {report['5']['accuracy']:.0%}, "
+                                    f"закрыты {report['6']['accuracy']:.0%}. "
+                                    f"Ошибка до {max(report['5']['longest_error_s'], report['6']['longest_error_s']):.1f} с")
                     self.log_event('Модель сохранена: ' + str(path))
                     self.log_event(self.message)
                 except (ValueError, OSError) as exc:
@@ -457,6 +463,8 @@ class App:
                 readings[name] = (round(value / 1000, 1) if value is not None and math.isfinite(value)
                                   and now - timestamp < 3 else None)
             self.log_event('Контакт кОм ' + json.dumps(readings, ensure_ascii=False))
+            alpha = getattr(self, 'last_alpha', {}) if now - self.last_psd < 1 else {}
+            self.log_event('Альфа 8–13 Гц мкВ² ' + json.dumps(alpha, ensure_ascii=False))
             self.last_sensor_log = now
         good = bool(signal_good and self.car_status() in ('ready', 'stop_written', 'forward_written', 'backward_written'))
         command = self.decision.update(self.label, self.sync and good, now)
@@ -485,6 +493,7 @@ class App:
         band_state = 'подключена' if self.connected else 'не подключена'
         status = {'ready': 'подключена', 'stop_written': 'стоп отправлен',
                   'forward_written': 'вперед', 'backward_written': 'назад'}.get(self.car_status(), self.car_status())
+        self.info.set_visible(not self.band_open and not self.car_open)
         self.info.set_text(f'Повязка   {band}   {band_state}\nМашинка   {car}   {status}')
         bands = list(self.bands)
         cars = list(self.cars)
@@ -526,7 +535,9 @@ class App:
                 text = f'{value / 1000:,.0f} кОм'.replace(',', ' ')
                 color = '#4789a8'
             self.sensor_marks[name].set_facecolor(color)
-            sensor_lines.append(f'{name}     {text}')
+            power = getattr(self, 'last_alpha', {}).get(name)
+            alpha = f'{power:.1f}' if power is not None and math.isfinite(power) and now - self.last_psd < 1 else '—'
+            sensor_lines.append(f'{name}   {text} / {alpha}')
         self.sensors.set_text('\n'.join(sensor_lines))
         label = {0: 'глаза открыты', 1: 'глаза закрыты'}.get(self.label, 'ожидаем сигнал') if time.monotonic() - self.last_psd < 1 else 'ожидаем сигнал'
         self.sync_button.label.set_text('Остановить движение' if self.sync else 'Синхронизация')

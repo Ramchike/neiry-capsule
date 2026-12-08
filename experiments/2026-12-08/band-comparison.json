@@ -1,4 +1,109 @@
 {
+  "short_protocols": {
+    "4": {
+      "folds": [
+        {
+          "train_pairs": [
+            1
+          ],
+          "held_out_pair": 0,
+          "accuracy": {
+            "open_1": 0.75,
+            "closed_1": 0.5
+          }
+        },
+        {
+          "train_pairs": [
+            2
+          ],
+          "held_out_pair": 0,
+          "accuracy": {
+            "open_1": 0.5,
+            "closed_1": 0.5
+          }
+        },
+        {
+          "train_pairs": [
+            0
+          ],
+          "held_out_pair": 1,
+          "accuracy": {
+            "open_2": 0.75,
+            "closed_2": 0.75
+          }
+        },
+        {
+          "train_pairs": [
+            2
+          ],
+          "held_out_pair": 1,
+          "accuracy": {
+            "open_2": 0.5,
+            "closed_2": 1.0
+          }
+        },
+        {
+          "train_pairs": [
+            0
+          ],
+          "held_out_pair": 2,
+          "accuracy": {
+            "test_open": 1.0,
+            "test_closed": 0.75
+          }
+        },
+        {
+          "train_pairs": [
+            1
+          ],
+          "held_out_pair": 2,
+          "accuracy": {
+            "test_open": 1.0,
+            "test_closed": 0.75
+          }
+        }
+      ],
+      "mean_block_accuracy": 0.7292
+    },
+    "6": {
+      "folds": [
+        {
+          "train_pairs": [
+            1,
+            2
+          ],
+          "held_out_pair": 0,
+          "accuracy": {
+            "open_1": 0.75,
+            "closed_1": 0.5
+          }
+        },
+        {
+          "train_pairs": [
+            0,
+            2
+          ],
+          "held_out_pair": 1,
+          "accuracy": {
+            "open_2": 0.5,
+            "closed_2": 1.0
+          }
+        },
+        {
+          "train_pairs": [
+            0,
+            1
+          ],
+          "held_out_pair": 2,
+          "accuracy": {
+            "test_open": 1.0,
+            "test_closed": 0.75
+          }
+        }
+      ],
+      "mean_block_accuracy": 0.75
+    }
+  },
   "method": "two-second non-overlapping Hann windows of processed EEG, first two seconds omitted, leave-one-open/closed-pair-out; selection is exploratory",
   "variants": {
     "alpha_8_13_occipital": {

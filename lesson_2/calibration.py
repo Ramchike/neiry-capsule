@@ -1,4 +1,4 @@
-"""Eight-block calibration using per-channel alpha power from a live session."""
+"""Six-block calibration using per-channel alpha power from a live session."""
 import json
 import csv
 import os
@@ -19,8 +19,8 @@ class Calibration:
         self.channels = list(channels)
         self.duration = duration
         self.settle = settle
-        self.blocks = [[] for _ in range(8)]
-        self.times = [[] for _ in range(8)]
+        self.blocks = [[] for _ in range(6)]
+        self.times = [[] for _ in range(6)]
         self.block = 0
         self.started = None
         self.done = False
@@ -57,14 +57,14 @@ class Calibration:
             return 'Калибровка завершена'
         cue = 'Откройте глаза' if self.block % 2 == 0 else 'Закройте глаза'
         if self.started is None:
-            return f'{self.block + 1}/8. {cue} и нажмите «Начать блок»'
+            return f'{self.block + 1}/6. {cue} и нажмите «Начать блок»'
         remaining = max(0, int(np.ceil(self.duration - (now - self.started))))
-        return f'{self.block + 1}/8. {cue}. Осталось {remaining} с'
+        return f'{self.block + 1}/6. {cue}. Осталось {remaining} с'
 
     def model(self):
         if not self.done or self.error:
             raise ValueError('Калибровка не завершена')
-        groups = [np.concatenate([np.asarray(self.blocks[i]) for i in indices]) for indices in ((0, 2, 4), (1, 3, 5))]
+        groups = [np.concatenate([np.asarray(self.blocks[i]) for i in indices]) for indices in ((0, 2), (1, 3))]
         centers = np.array([group.mean(axis=0) for group in groups])
         residuals = np.concatenate([group - centers[i] for i, group in enumerate(groups)])
         variance = np.maximum(np.var(residuals, axis=0), .1)
@@ -91,12 +91,12 @@ class Calibration:
                                       longest_error_s=round(longest, 3))
         model['report'] = report
         model['ready_for_pilot'] = all(report[str(i)]['accuracy'] >= .8 and report[str(i)]['longest_error_s'] < .3
-                                       for i in (7, 8))
-        model['calibration_blocks'] = 8
+                                       for i in (5, 6))
+        model['calibration_blocks'] = 6
         model['protocol'] = dict(block_seconds=self.duration, settle_seconds=self.settle,
-                                 training_blocks=[1, 2, 3, 4, 5, 6], test_blocks=[7, 8],
+                                 training_blocks=[1, 2, 3, 4], test_blocks=[5, 6],
                                  feature='natural_log_integrated_psd_8_13_hz',
-                                 states=['open', 'closed'] * 4)
+                                 states=['open', 'closed'] * 3)
         return model
 
     def save(self, root, model):

@@ -1,6 +1,7 @@
 """Compare spectral features on whole held-out blocks of the public Dec 8 recording."""
 import csv
 import gzip
+import itertools
 import json
 from pathlib import Path
 
@@ -86,7 +87,26 @@ def main():
         folds = [evaluate(xs, i) for i in range(3)]
         scores = [v['accuracy'] for fold in folds for v in fold.values()]
         results[name] = {'balanced_block_accuracy': round(float(np.mean(scores)), 4), 'folds': folds}
-    out = {'method': 'two-second non-overlapping Hann windows of processed EEG, first two seconds omitted, leave-one-open/closed-pair-out; selection is exploratory', 'variants': results}
+    # Reproduce 10-second calibration blocks: omit two seconds, leaving four windows.
+    alpha = {k: extract(freq, v[:4], 8, 13, [0, 3]) for k, v in blocks.items()}
+    protocols = {}
+    for training_pairs in (1, 2):
+        folds = []
+        for held_out in range(3):
+            available = [i for i in range(3) if i != held_out]
+            for selected in itertools.combinations(available, training_pairs):
+                training = [BLOCKS[2 * i + j] for i in selected for j in (0, 1)]
+                centers = np.array([np.concatenate([alpha[n] for n in training if ('closed' in n) == bool(c)]).mean(axis=0) for c in (0, 1)])
+                residual = np.concatenate([alpha[n] - centers[int('closed' in n)] for n in training])
+                variance = np.maximum(np.var(residual, axis=0), .1)
+                result = {}
+                for name in BLOCKS[2 * held_out:2 * held_out + 2]:
+                    distances = ((alpha[name][:, None, :] - centers[None, :, :]) ** 2 / variance).sum(axis=2)
+                    pred = np.argmin(distances, axis=1)
+                    result[name] = float(np.mean(pred == int('closed' in name)))
+                folds.append({'train_pairs': list(selected), 'held_out_pair': held_out, 'accuracy': result})
+        protocols[str(2 * training_pairs + 2)] = {'folds': folds, 'mean_block_accuracy': round(float(np.mean([x for f in folds for x in f['accuracy'].values()])), 4)}
+    out = {'short_protocols': protocols, 'method': 'two-second non-overlapping Hann windows of processed EEG, first two seconds omitted, leave-one-open/closed-pair-out; selection is exploratory', 'variants': results}
     target = ROOT / 'experiments/2026-12-08/band-comparison.json'
     target.write_text(json.dumps(out, indent=2, ensure_ascii=False) + '\n')
     print(target)

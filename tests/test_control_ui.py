@@ -32,6 +32,31 @@ class ControlUITest(unittest.TestCase):
             app.close(None)
             plt.close(app.figure)
 
+    def test_control_geometry_at_small_and_large_sizes(self):
+        plt.switch_backend('Agg')
+        with tempfile.TemporaryDirectory() as root, \
+             patch('lesson_2.control.ROOT', Path(root)), \
+             patch('lesson_2.control.Capsule'), \
+             patch('lesson_2.control.DeviceLocator'):
+            app = App()
+            app.bands = {'821733': 'Headband'}
+            app.cars = [{'name': 'neuro_car_red', 'id': '1234'}]
+            app.band_index = app.car_index = 0
+            app.message = 'Калибровка готова. Открыты 82%, закрыты 90%'
+            for width, height in ((600, 400), (1300, 800)):
+                app.figure.set_size_inches(width / 100, height / 100)
+                app.resize(None)
+                app.paint()
+                app.figure.canvas.draw()
+                renderer = app.figure.canvas.get_renderer()
+                text_bounds = [app.info.get_window_extent(renderer), app.state.get_window_extent(renderer), app.sensors.get_window_extent(renderer)]
+                controls = [button.ax.get_window_extent(renderer) for button in app.buttons if button.ax.get_visible()]
+                for label in text_bounds:
+                    for control in controls:
+                        self.assertFalse(label.overlaps(control), f'Label overlaps control at {width}x{height}')
+            app.close(None)
+            plt.close(app.figure)
+
 
 if __name__ == '__main__':
     unittest.main()
