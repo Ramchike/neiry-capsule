@@ -56,8 +56,9 @@ class App:
         self.loc.set_on_devices_list(self.on_devices)
         self.bands = {}
         self.cars = []
-        self.band_index = self.car_index = 0
+        self.band_index = self.car_index = -1
         self.band_page = self.car_page = 0
+        self.band_open = self.car_open = False
         self.device = None
         self.connected = False
         self.started = False
@@ -69,6 +70,7 @@ class App:
         self.last_command = 'S'
         self.last_label = None
         self.last_sensor_log = 0
+        self.last_paint = 0
         self.decision = Decision()
         self.car = None
         self.car_dir = None
@@ -111,8 +113,10 @@ class App:
             self.sensor_marks[name] = mark
         self.state = self.figure.text(.05, .28, '', fontsize=12, va='top', linespacing=1.15, color='#24333c')
         self.buttons = []
-        self.band_buttons = [self.button(.05, .76 - i * .065, .24, '—', lambda event, n=i: self.choose_band(n)) for i in range(4)]
-        self.car_buttons = [self.button(.33, .76 - i * .065, .27, '—', lambda event, n=i: self.choose_car(n)) for i in range(4)]
+        self.band_selector = self.button(.05, .77, .24, 'Выбрать повязку', lambda event: self.open_list('band'))
+        self.car_selector = self.button(.33, .77, .27, 'Выбрать машинку', lambda event: self.open_list('car'))
+        self.band_buttons = [self.button(.05, .70 - i * .055, .24, '—', lambda event, n=i: self.choose_band(n)) for i in range(4)]
+        self.car_buttons = [self.button(.33, .70 - i * .055, .27, '—', lambda event, n=i: self.choose_car(n)) for i in range(4)]
         self.band_count = self.figure.text(.05, .48, '', fontsize=9, color='#667782')
         self.car_count = self.figure.text(.33, .48, '', fontsize=9, color='#667782')
         self.button(.64, .45, .13, 'Найти', self.scan)
@@ -148,12 +152,12 @@ class App:
     def scan(self, _):
         if self.device is None:
             self.bands.clear()
-            self.band_index = self.band_page = 0
+            self.band_index, self.band_page = -1, 0
             self.loc.request_devices(DeviceType.Any, 15)
         if (self.car is None or self.car.poll() is not None) and (self.scan_process is None or self.scan_process.poll() is not None):
             with self.car_lock:
                 self.cars.clear()
-                self.car_index = self.car_page = 0
+                self.car_index, self.car_page = -1, 0
             self.scan_process = subprocess.Popen(['swift', str(ROOT / 'tools/scan_cars.swift')], stdout=subprocess.PIPE, text=True)
             threading.Thread(target=self.read_cars, daemon=True).start()
         self.message = 'Ищем устройства'
@@ -184,11 +188,18 @@ class App:
         index = self.band_page * 4 + offset
         if self.device is None and index < len(self.bands):
             self.band_index = index
+            self.band_open = False
 
     def choose_car(self, offset):
         index = self.car_page * 4 + offset
         if (self.car is None or self.car.poll() is not None) and index < len(self.cars):
             self.car_index = index
+            self.car_open = False
+
+    def open_list(self, kind):
+        attr = kind + '_open'
+        setattr(self, attr, not getattr(self, attr))
+        setattr(self, ('car' if kind == 'band' else 'band') + '_open', False)
 
     def page(self, kind, delta):
         values = self.bands if kind == 'band' else self.cars
@@ -196,9 +207,9 @@ class App:
         setattr(self, attr, max(0, min((max(1, len(values)) - 1) // 4, getattr(self, attr) + delta)))
 
     def scroll(self, event):
-        if event.inaxes in [button.ax for button in self.band_buttons]:
+        if self.band_open and event.inaxes in [button.ax for button in self.band_buttons] + [self.band_selector.ax]:
             self.page('band', -1 if event.step > 0 else 1)
-        elif event.inaxes in [button.ax for button in self.car_buttons]:
+        elif self.car_open and event.inaxes in [button.ax for button in self.car_buttons] + [self.car_selector.ax]:
             self.page('car', -1 if event.step > 0 else 1)
 
     def resize(self, _):
@@ -234,11 +245,11 @@ class App:
 
     def selected_band(self):
         values = list(self.bands)
-        return values[self.band_index % len(values)] if values else None
+        return values[self.band_index] if 0 <= self.band_index < len(values) else None
 
     def selected_car(self):
         with self.car_lock:
-            return self.cars[self.car_index % len(self.cars)] if self.cars else None
+            return self.cars[self.car_index] if 0 <= self.car_index < len(self.cars) else None
 
     def connect(self, _):
         serial, car = self.selected_band(), self.selected_car()
@@ -459,12 +470,14 @@ class App:
         self.write_command(command)
         if self.sync and not good:
             self.message = 'Ожидаем свежий сигнал и связь'
-        self.paint()
+        if now - self.last_paint >= .5:
+            self.paint()
+            self.last_paint = now
 
     def paint(self):
-        band = self.selected_band() or 'не найдена'
+        band = self.selected_band() or ('не выбрана' if self.bands else 'не найдена')
         selected_car = self.selected_car()
-        car = selected_car['name'] if selected_car else 'не найдена'
+        car = selected_car['name'] if selected_car else ('не выбрана' if self.cars else 'не найдена')
         width, _ = self.figure.canvas.get_width_height()
         car_limit = 12 if width < 850 else 22
         if len(car) > car_limit:
@@ -475,11 +488,14 @@ class App:
         self.info.set_text(f'Повязка   {band}   {band_state}\nМашинка   {car}   {status}')
         bands = list(self.bands)
         cars = list(self.cars)
-        self.band_count.set_text(f'{len(bands)} найдено' + (', прокрутка' if len(bands) > 4 else ''))
-        self.car_count.set_text(f'{len(cars)} найдено' + (', прокрутка' if len(cars) > 4 else ''))
+        self.band_selector.label.set_text(self.selected_band() or 'Выбрать повязку')
+        self.car_selector.label.set_text(car if selected_car else 'Выбрать машинку')
+        self.band_count.set_text((f'{len(bands)} найдено' + (', прокрутка' if len(bands) > 4 else '')) if self.band_open else '')
+        self.car_count.set_text((f'{len(cars)} найдено' + (', прокрутка' if len(cars) > 4 else '')) if self.car_open else '')
         for i, button in enumerate(self.band_buttons):
             index = self.band_page * 4 + i
             button.label.set_text(bands[index] if index < len(bands) else '—')
+            button.ax.set_visible(self.band_open and index < len(bands))
             button.ax.set_facecolor('#c9e6ef' if index == self.band_index and index < len(bands) else '#e5ebee')
         for i, button in enumerate(self.car_buttons):
             index = self.car_page * 4 + i
@@ -491,6 +507,7 @@ class App:
                 button.label.set_text(f"{index + 1}. {name}  {cars[index]['id'][-4:]}")
             else:
                 button.label.set_text('—')
+            button.ax.set_visible(self.car_open and index < len(cars))
             button.ax.set_facecolor('#c9e6ef' if index == self.car_index and index < len(cars) else '#e5ebee')
         now = time.monotonic()
         sensor_lines = []
@@ -502,6 +519,9 @@ class App:
             elif not math.isfinite(value):
                 text = '∞'
                 color = '#d55b53'
+            elif value < 0:
+                text = 'нет данных'
+                color = '#aab8bf'
             else:
                 text = f'{value / 1000:,.0f} кОм'.replace(',', ' ')
                 color = '#4789a8'

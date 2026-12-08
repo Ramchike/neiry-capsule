@@ -69,6 +69,7 @@ class ControlCalibrationTest(unittest.TestCase):
         app.last_psd = 0
         app.last_timestamp = None
         app.last_sensor_log = float('inf')
+        app.last_paint = 0
         app.sync = False
         app.car = None
         app.car_dir = None
