@@ -1,4 +1,10 @@
 #!/bin/bash
+# Long sessions must not reread this file after a checkout or edit.
+if [[ ${NEIRY_RUN_SNAPSHOT:-} != 1 ]]; then
+    neiry_run_source=$(cat -- "$0") || exit 1
+    NEIRY_RUN_SNAPSHOT=1 exec /bin/bash -c "$neiry_run_source" "$0" "$@"
+fi
+unset NEIRY_RUN_SNAPSHOT
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
 args=()
