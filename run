@@ -1,15 +1,58 @@
 #!/bin/bash
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
+args=()
 case "${1:-}" in
+    control) script=control; shift; args=("$@") ;;
+    setup)
+        sdk=${2:-course/upstream/CapsuleSDK}
+        if [[ $(uname -s) != Darwin || $(uname -m) != arm64 ]]; then
+            echo "Для экзамена нужен Mac с Apple Silicon." >&2
+            exit 1
+        fi
+        if [[ ! -e CapsuleSDK ]]; then
+            sdk=$(cd "$sdk" && pwd -P) || exit 1
+            if [[ ! -f "$sdk/libCapsuleClient.dylib" || ! -f "$sdk/DeviceLocator.py" ]]; then
+                echo "Укажите папку CapsuleSDK из материалов курса: ./run setup /путь/к/CapsuleSDK" >&2
+                exit 1
+            fi
+            ln -s "$sdk" CapsuleSDK || exit 1
+        fi
+        if [[ ! -f CapsuleSDK/libCapsuleClient.dylib || ! -f CapsuleSDK/DeviceLocator.py ]]; then
+            echo "Проверьте ссылку CapsuleSDK и содержимое учебного SDK." >&2
+            exit 1
+        fi
+        if ! xcrun --find swift >/dev/null; then
+            echo "Для Bluetooth машинки установите Xcode Command Line Tools: xcode-select --install" >&2
+            exit 1
+        fi
+        if [[ ! -x .venv/bin/python ]]; then
+            python3.11 -m venv .venv || exit 1
+        fi
+        if ! .venv/bin/python -m pip --version >/dev/null 2>&1; then
+            .venv/bin/python -m ensurepip || exit 1
+        fi
+        .venv/bin/python -m pip install -r requirements.txt || exit 1
+        exec .venv/bin/python -c 'from pathlib import Path; import matplotlib, numpy; from CapsuleSDK.Capsule import Capsule; Capsule(str(Path("CapsuleSDK/libCapsuleClient.dylib").absolute())); print("SDK и зависимости готовы. Команда для запуска: ./run control")'
+        ;;
+    exam) script=live; shift; args=(--exam "$@") ;;
+    live) script=live; shift; args=("$@") ;;
+    train) script=model; shift; args=("$@") ;;
+    car) script=car; shift; args=("$@") ;;
+    simulate) script=simulate ;;
+    drive) export CAPSULE_MODEL="${2:?Укажите путь к model.json}"; script=eeg_progressbar_control ;;
     session) script=eeg_progressbar_control; export CAPSULE_GUIDED=1 ;;
     fit) script=fit ;;
     eeg) script=plot_eeg ;;
     psd) script=plot_psd ;;
     alpha) script=plot_alpha_power ;;
     progress) script=eeg_progressbar_control ;;
-    *) echo "Использование: ./run {fit|session|eeg|psd|alpha|progress}" >&2; exit 2 ;;
+    *) echo "Использование: ./run {setup|control|exam|fit|live|session|train|car|simulate|drive|eeg|psd|alpha|progress}" >&2; exit 2 ;;
 esac
+if [[ ! -x .venv/bin/python ]]; then
+    echo "Сначала выполните ./run setup /путь/к/CapsuleSDK." >&2
+    exit 1
+fi
 case "${CAPSULE_DEVICE:-band}" in
     band|noise) ;;
     *) echo "CAPSULE_DEVICE должен быть band или noise" >&2; exit 2 ;;
@@ -20,7 +63,7 @@ log=$(mktemp "logs/$(date +%Y%m%d-%H%M%S)-${script}.XXXXXX") || exit 1
 echo "Лог: $log"
 {
     echo "$(date '+%F %T %z') start $script device=${CAPSULE_DEVICE:-band} commit=$(git rev-parse --short HEAD 2>/dev/null || echo initial)"
-    .venv/bin/python -Bu "lesson_2/$script.py"
+    .venv/bin/python -Bu "lesson_2/$script.py" ${args[@]+"${args[@]}"}
     result=$?
     echo "$(date '+%F %T %z') end $script exit=$result"
     exit "$result"
