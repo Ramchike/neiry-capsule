@@ -3,7 +3,7 @@ import Foundation
 
 final class Scanner: NSObject, CBCentralManagerDelegate {
     var manager: CBCentralManager!
-    var names = Set<String>()
+    var devices = Set<UUID>()
     var done = false
     override init() {
         super.init()
@@ -18,7 +18,10 @@ final class Scanner: NSObject, CBCentralManagerDelegate {
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
         let local = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? ""
         guard local.lowercased().hasPrefix("neuro_car_") else { return }
-        if names.insert(local).inserted { print(local); fflush(stdout) }
+        if devices.insert(peripheral.identifier).inserted {
+            let data = try? JSONSerialization.data(withJSONObject: ["name": local, "id": peripheral.identifier.uuidString])
+            if let data, let json = String(data: data, encoding: .utf8) { print(json); fflush(stdout) }
+        }
     }
 }
 let scanner = Scanner()

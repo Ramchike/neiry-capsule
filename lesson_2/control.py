@@ -8,8 +8,10 @@ import sys
 import tempfile
 import threading
 import time
+import textwrap
 
 import matplotlib.pyplot as plt
+from matplotlib.patches import Circle, Ellipse
 from matplotlib.widgets import Button
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,30 +20,32 @@ from CapsuleSDK.Capsule import Capsule, Capsule_Log_Level
 from CapsuleSDK.Device import Device
 from CapsuleSDK.DeviceLocator import DeviceLocator
 from CapsuleSDK.DeviceType import DeviceType
+from CapsuleSDK.Error import CapsuleException
 from lesson_2.model import features, predict
+from lesson_2.calibration import Calibration
 from lesson_2.session import ContactMonitor
 
 
 class Decision:
     def __init__(self):
-        self.driving = False
+        self.driving = 'S'
         self.since = None
         self.target = None
 
     def update(self, label, good, now):
         if not good or label not in (0, 1):
-            self.driving = False
+            self.driving = 'S'
             self.target = self.since = None
             return 'S'
-        target = label == 1
+        target = 'B,100' if label == 1 else 'F,100'
         if target == self.driving:
             self.target = self.since = None
         elif self.target != target:
             self.target, self.since = target, now
-        elif now - self.since >= (1.0 if target else 0.3):
+        elif now - self.since >= 0.3:
             self.driving = target
             self.target = self.since = None
-        return 'F,100' if self.driving else 'S'
+        return self.driving
 
 
 class App:
@@ -53,6 +57,7 @@ class App:
         self.bands = {}
         self.cars = []
         self.band_index = self.car_index = 0
+        self.band_page = self.car_page = 0
         self.device = None
         self.connected = False
         self.started = False
@@ -63,6 +68,7 @@ class App:
         self.sync = False
         self.last_command = 'S'
         self.last_label = None
+        self.last_sensor_log = 0
         self.decision = Decision()
         self.car = None
         self.car_dir = None
@@ -70,25 +76,59 @@ class App:
         self.car_lock = threading.Lock()
         self.message = 'Найдите устройства и выберите нужные'
         paths = sorted(ROOT.glob('recordings/*/model-occipital.json'), key=lambda p: p.stat().st_mtime, reverse=True)
-        self.model = json.loads(paths[0].read_text()) if paths else None
+        self.model = None
+        for path in paths:
+            try:
+                candidate = json.loads(path.read_text())
+                if isinstance(candidate, dict) and {'channels', 'centers', 'variance'}.issubset(candidate):
+                    self.model = candidate
+                    break
+            except (OSError, ValueError):
+                continue
+        self.calibration = None
+        self.calibrated = False
+        (ROOT / 'logs').mkdir(mode=0o700, exist_ok=True)
         self.log = (ROOT / 'logs' / time.strftime('%Y%m%d-%H%M%S-control.log')).open('a', buffering=1)
         os.chmod(self.log.name, 0o600)
-        self.figure = plt.figure(figsize=(9, 6), facecolor='#f6f7f8')
+        self.figure = plt.figure(figsize=(13, 8), facecolor='#f6f7f8')
         self.figure.canvas.manager.set_window_title('Neiry Car')
-        self.figure.text(.06, .91, 'Neiry Car', fontsize=24, weight='bold', color='#19242c')
-        self.info = self.figure.text(.06, .78, '', fontsize=13, va='top', linespacing=2.0, color='#24333c')
-        self.state = self.figure.text(.06, .33, '', fontsize=13, va='top', linespacing=1.6, color='#24333c')
+        self.figure.text(.05, .94, 'Neiry Car', fontsize=24, weight='bold', color='#19242c')
+        self.figure.text(.05, .85, 'Повязка', fontsize=13, weight='bold', color='#19242c')
+        self.figure.text(.33, .85, 'Машинка', fontsize=13, weight='bold', color='#19242c')
+        self.figure.text(.64, .85, 'Электроды', fontsize=13, weight='bold', color='#19242c')
+        self.info = self.figure.text(.05, .40, '', fontsize=11, va='top', linespacing=1.5, color='#24333c')
+        self.sensors = self.figure.text(.64, .79, '', fontsize=11, va='top', linespacing=2.0, color='#24333c')
+        head = self.figure.add_axes([.85, .60, .12, .22])
+        head.set(xlim=(0, 1), ylim=(0, 1), aspect='equal')
+        head.axis('off')
+        head.add_patch(Ellipse((.5, .5), .7, .85, facecolor='#e5ebee', edgecolor='#aab8bf'))
+        head.text(.5, .97, 'FRONT', ha='center', va='top', fontsize=7, color='#667782')
+        self.sensor_marks = {}
+        for name, position in {'T3': (.21, .58), 'T4': (.79, .58), 'O1': (.37, .22), 'O2': (.63, .22)}.items():
+            mark = Circle(position, .065, facecolor='#aab8bf')
+            head.add_patch(mark)
+            head.text(position[0], position[1], name, ha='center', va='center', fontsize=5, color='white')
+            self.sensor_marks[name] = mark
+        self.state = self.figure.text(.05, .28, '', fontsize=12, va='top', linespacing=1.15, color='#24333c')
         self.buttons = []
-        self.button(.06, .61, .19, 'Найти', self.scan)
-        self.button(.27, .61, .20, 'Повязка ›', self.next_band)
-        self.button(.49, .61, .20, 'Машинка ›', self.next_car)
-        self.button(.71, .61, .22, 'Подключить', self.connect)
-        self.sync_button = self.button(.06, .11, .38, 'Включить синхронизацию', self.toggle)
-        self.button(.48, .11, .22, 'Стоп', self.stop)
+        self.band_buttons = [self.button(.05, .76 - i * .065, .24, '—', lambda event, n=i: self.choose_band(n)) for i in range(4)]
+        self.car_buttons = [self.button(.33, .76 - i * .065, .27, '—', lambda event, n=i: self.choose_car(n)) for i in range(4)]
+        self.band_count = self.figure.text(.05, .48, '', fontsize=9, color='#667782')
+        self.car_count = self.figure.text(.33, .48, '', fontsize=9, color='#667782')
+        self.button(.64, .45, .13, 'Найти', self.scan)
+        self.button(.79, .45, .16, 'Подключить', self.connect)
+        self.button(.81, .37, .15, 'Отключить', self.disconnect)
+        self.button(.64, .28, .15, 'Калибровка', self.calibrate)
+        self.button(.81, .28, .15, 'Начать блок', self.begin_block)
+        self.sync_button = self.button(.05, .04, .28, 'Синхронизация', self.toggle)
+        self.button(.35, .04, .13, 'Стоп', self.stop)
         self.figure.canvas.mpl_connect('close_event', self.close)
+        self.figure.canvas.mpl_connect('scroll_event', self.scroll)
+        self.figure.canvas.mpl_connect('resize_event', self.resize)
         self.timer = self.figure.canvas.new_timer(interval=100)
         self.timer.add_callback(self.tick)
         self.timer.start()
+        self.resize(None)
         self.paint()
 
     def log_event(self, message):
@@ -96,8 +136,10 @@ class App:
         self.log.write(time.strftime('%Y-%m-%d %H:%M:%S ') + message + '\n')
 
     def button(self, x, y, w, label, callback):
-        ax = self.figure.add_axes([x, y, w, .075])
+        ax = self.figure.add_axes([x, y, w, .052])
         button = Button(ax, label, color='#e5ebee', hovercolor='#d2e0e5')
+        for spine in ax.spines.values():
+            spine.set_visible(False)
         button.label.set_fontsize(10)
         button.on_clicked(callback)
         self.buttons.append(button)
@@ -106,10 +148,12 @@ class App:
     def scan(self, _):
         if self.device is None:
             self.bands.clear()
+            self.band_index = self.band_page = 0
             self.loc.request_devices(DeviceType.Any, 15)
-        if self.scan_process is None or self.scan_process.poll() is not None:
+        if (self.car is None or self.car.poll() is not None) and (self.scan_process is None or self.scan_process.poll() is not None):
             with self.car_lock:
                 self.cars.clear()
+                self.car_index = self.car_page = 0
             self.scan_process = subprocess.Popen(['swift', str(ROOT / 'tools/scan_cars.swift')], stdout=subprocess.PIPE, text=True)
             threading.Thread(target=self.read_cars, daemon=True).start()
         self.message = 'Ищем устройства'
@@ -117,11 +161,15 @@ class App:
 
     def read_cars(self):
         for line in self.scan_process.stdout:
-            name = line.strip()
-            if name.startswith('neuro_car_'):
-                with self.car_lock:
-                    if name not in self.cars:
-                        self.cars.append(name)
+            try:
+                car = json.loads(line)
+                if not car['name'].lower().startswith('neuro_car_'):
+                    continue
+            except (ValueError, KeyError, TypeError):
+                continue
+            with self.car_lock:
+                if all(existing['id'] != car['id'] for existing in self.cars):
+                    self.cars.append(car)
 
     def on_devices(self, locator, devices, reason):
         try:
@@ -132,15 +180,57 @@ class App:
         except (ValueError, RuntimeError) as exc:
             self.log_event('Ошибка поиска: ' + str(exc))
 
-    def next_band(self, _):
-        if self.bands and self.device is None:
-            self.band_index = (self.band_index + 1) % len(self.bands)
-            self.paint()
+    def choose_band(self, offset):
+        index = self.band_page * 4 + offset
+        if self.device is None and index < len(self.bands):
+            self.band_index = index
 
-    def next_car(self, _):
-        if self.cars and self.car is None:
-            self.car_index = (self.car_index + 1) % len(self.cars)
-            self.paint()
+    def choose_car(self, offset):
+        index = self.car_page * 4 + offset
+        if (self.car is None or self.car.poll() is not None) and index < len(self.cars):
+            self.car_index = index
+
+    def page(self, kind, delta):
+        values = self.bands if kind == 'band' else self.cars
+        attr = kind + '_page'
+        setattr(self, attr, max(0, min((max(1, len(values)) - 1) // 4, getattr(self, attr) + delta)))
+
+    def scroll(self, event):
+        if event.inaxes in [button.ax for button in self.band_buttons]:
+            self.page('band', -1 if event.step > 0 else 1)
+        elif event.inaxes in [button.ax for button in self.car_buttons]:
+            self.page('car', -1 if event.step > 0 else 1)
+
+    def resize(self, _):
+        width, height = self.figure.canvas.get_width_height()
+        scale = max(.85, min(1.0, width / 1150, height / 680))
+        for button in self.buttons:
+            button.label.set_fontsize(10 * scale)
+        for text in (self.info, self.state, self.sensors):
+            text.set_fontsize(11 * scale)
+        self.band_count.set_fontsize(9 * scale)
+        self.car_count.set_fontsize(9 * scale)
+
+    def calibrate(self, _):
+        if not self.connected or self.monitor is None:
+            self.message = 'Сначала подключите повязку'
+            return
+        self.stop(None)
+        self.calibrated = False
+        try:
+            self.calibration = Calibration(self.channels)
+            self.message = self.calibration.message(time.monotonic())
+            self.log_event('Калибровка начата')
+        except ValueError as exc:
+            self.message = str(exc)
+
+    def begin_block(self, _):
+        if self.calibration is not None:
+            now = time.monotonic()
+            if self.monitor and self.monitor.contact_ok() and now - self.last_psd < 1:
+                self.calibration.begin(now)
+            else:
+                self.message = 'Дождитесь сигнала и контакта электродов'
 
     def selected_band(self):
         values = list(self.bands)
@@ -151,11 +241,8 @@ class App:
             return self.cars[self.car_index % len(self.cars)] if self.cars else None
 
     def connect(self, _):
-        serial, name = self.selected_band(), self.selected_car()
-        if self.model is None:
-            self.message = 'Модель не найдена в recordings'
-            return
-        if not serial or not name:
+        serial, car = self.selected_band(), self.selected_car()
+        if not serial or not car:
             self.message = 'Выберите повязку и машинку'
             return
         if self.car is not None and self.car.poll() is not None:
@@ -163,33 +250,85 @@ class App:
             if self.car_dir:
                 self.car_dir.cleanup()
                 self.car_dir = None
-        if self.device is None:
-            self.device = Device(self.loc, serial, self.cap.get_lib())
-            self.device.set_on_connection_status_changed(self.on_connection)
-            self.device.set_on_resistances(self.on_resistances)
-            self.device.set_on_eeg(self.on_eeg)
-            self.device.set_on_psd(self.on_psd)
-            self.device.connect(False)
-        if self.car is None:
-            self.car_dir = tempfile.TemporaryDirectory(prefix='neiry-control-')
-            self.car = subprocess.Popen(['swift', str(ROOT / 'tools/car_drive.swift'), name, self.car_dir.name])
+        try:
+            if self.device is None:
+                self.device = Device(self.loc, serial, self.cap.get_lib())
+                self.device.set_on_connection_status_changed(self.on_connection)
+                self.device.set_on_resistances(self.on_resistances)
+                self.device.set_on_eeg(self.on_eeg)
+                self.device.set_on_psd(self.on_psd)
+                self.device.connect(False)
+            elif not self.connected:
+                self.device.connect(False)
+            if self.car is None:
+                self.car_dir = tempfile.TemporaryDirectory(prefix='neiry-control-')
+                self.car = subprocess.Popen(['swift', str(ROOT / 'tools/car_drive.swift'), car['id'], self.car_dir.name])
+        except (CapsuleException, OSError, ValueError) as exc:
+            if self.car is None and self.car_dir:
+                self.car_dir.cleanup()
+                self.car_dir = None
+            self.message = 'Не удалось подключить устройства. Попробуйте снова.'
+            self.log_event(self.message + ' ' + str(exc))
+            return
         self.message = 'Подключаем устройства'
-        self.log_event(self.message + ' ' + serial + ' ' + name)
+        self.log_event(self.message + ' ' + serial + ' ' + car['name'] + ' ' + car['id'])
+
+    def disconnect(self, _):
+        self.stop(None)
+        self.calibration = None
+        if self.car is not None:
+            time.sleep(.5)
+            if self.car.poll() is None:
+                self.car.terminate()
+            try:
+                self.car.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self.car.kill()
+                self.car.wait(timeout=2)
+            self.car = None
+        if self.car_dir:
+            self.car_dir.cleanup()
+            self.car_dir = None
+        device, self.device = self.device, None
+        if device is not None:
+            try:
+                if self.connected:
+                    if self.started:
+                        device.stop()
+                    device.disconnect()
+            except CapsuleException as exc:
+                self.log_event('Ошибка отключения повязки: ' + str(exc))
+            finally:
+                device.release()
+        self.connected = self.started = False
+        self.calibrated = False
+        self.monitor = None
+        self.last_psd = 0
+        self.last_timestamp = None
+        self.label = None
+        self.message = 'Устройства отключены'
+        self.log_event(self.message)
 
     def on_connection(self, device, state):
+        if self.device is None:
+            return
         self.connected = getattr(state, 'value', state) == 1
         if self.connected:
             names = device.get_channel_names()
             self.channels = [names.get_name_by_index(i) for i in range(len(names))]
-            if self.channels != self.model.get('channels'):
-                self.message = 'Каналы повязки не совпадают с моделью'
-                self.connected = False
-                return
+            if self.model is not None and self.channels != self.model.get('channels'):
+                self.model = None
+                self.log_event('Каналы изменились, требуется новая калибровка')
             self.monitor = ContactMonitor(self.channels, device.get_eeg_sample_rate(), 'band')
             self.message = 'Повязка подключена'
         else:
             self.sync = False
             self.started = False
+            self.calibrated = False
+            self.calibration = None
+            self.last_timestamp = None
+            self.last_psd = 0
+            self.label = None
             self.message = 'Связь с повязкой потеряна'
         self.log_event(self.message)
 
@@ -203,6 +342,8 @@ class App:
                 self.monitor.update_eeg(packet, i, packet.get_channels_count())
 
     def on_psd(self, device, packet):
+        if not self.connected:
+            return
         timestamp = packet.get_timestamp()
         now = time.monotonic()
         if not math.isfinite(timestamp) or (self.last_timestamp is not None and timestamp <= self.last_timestamp):
@@ -213,8 +354,11 @@ class App:
         frequencies = [packet.get_frequency(i) for i in range(packet.get_frequencies_count())]
         spectra = [[packet.get_psd(c, i) for i in range(len(frequencies))] for c in range(packet.get_channels_count())]
         try:
-            self.label = predict(self.model, features(frequencies, spectra))
+            values = features(frequencies, spectra)
+            self.label = predict(self.model, values) if self.model is not None else None
             self.last_psd = now
+            if self.calibration is not None:
+                self.calibration.record(values, now)
         except (ValueError, KeyError, TypeError):
             self.label = None
             self.last_psd = 0
@@ -230,6 +374,12 @@ class App:
     def toggle(self, _):
         if self.sync:
             self.stop(None)
+        elif self.calibration is not None:
+            self.message = 'Сначала завершите калибровку'
+        elif self.model is None:
+            self.message = 'Сначала откалибруйте повязку'
+        elif not self.calibrated:
+            self.message = 'Сначала откалибруйте повязку в этом сеансе'
         elif self.connected and self.car_status() in ('ready', 'stop_written'):
             self.sync = True
             self.message = 'Синхронизация включена'
@@ -261,7 +411,43 @@ class App:
             self.sync = False
             self.message = 'Машинка отключилась. Подключите ее снова.'
             self.log_event(self.message)
-        good = bool(self.connected and self.monitor and self.monitor.contact_ok() and now - self.last_psd < 1 and self.car_status() in ('ready', 'stop_written', 'forward_written'))
+        signal_good = bool(self.connected and self.monitor and self.monitor.contact_ok() and now - self.last_psd < 1)
+        if self.calibration is not None:
+            self.calibration.tick(now, signal_good)
+            if self.calibration.error:
+                self.message = self.calibration.error
+                self.log_event('Калибровка: ' + self.message)
+                self.calibration = None
+            elif self.calibration.done:
+                try:
+                    model = self.calibration.model()
+                    model['serial'] = self.selected_band()
+                    model['created_at'] = time.strftime('%Y-%m-%dT%H:%M:%S%z')
+                    path = self.calibration.save(ROOT / 'recordings', model)
+                    self.model = model
+                    self.calibrated = True
+                    report = model['report']
+                    result = 'Калибровка готова' if model['ready_for_pilot'] else 'Ответы нестабильны'
+                    self.message = (f"{result}. Открыты {report['7']['accuracy']:.0%}, "
+                                    f"закрыты {report['8']['accuracy']:.0%}. "
+                                    f"Ошибка до {max(report['7']['longest_error_s'], report['8']['longest_error_s']):.1f} с")
+                    self.log_event('Модель сохранена: ' + str(path))
+                    self.log_event(self.message)
+                except (ValueError, OSError) as exc:
+                    self.message = 'Ошибка калибровки: ' + str(exc)
+                    self.log_event(self.message)
+                self.calibration = None
+            else:
+                self.message = self.calibration.message(now)
+        if self.monitor is not None and now - self.last_sensor_log >= 5:
+            readings = {}
+            for name in ('O1', 'O2', 'T3', 'T4'):
+                value, timestamp = self.monitor.resistances.get(name, (None, 0))
+                readings[name] = (round(value / 1000, 1) if value is not None and math.isfinite(value)
+                                  and now - timestamp < 3 else None)
+            self.log_event('Контакт кОм ' + json.dumps(readings, ensure_ascii=False))
+            self.last_sensor_log = now
+        good = bool(signal_good and self.car_status() in ('ready', 'stop_written', 'forward_written', 'backward_written'))
         command = self.decision.update(self.label, self.sync and good, now)
         label = self.label if good else None
         if label != self.last_label:
@@ -277,34 +463,60 @@ class App:
 
     def paint(self):
         band = self.selected_band() or 'не найдена'
-        car = self.selected_car() or 'не найдена'
+        selected_car = self.selected_car()
+        car = selected_car['name'] if selected_car else 'не найдена'
+        width, _ = self.figure.canvas.get_width_height()
+        car_limit = 12 if width < 850 else 22
+        if len(car) > car_limit:
+            car = car[:car_limit - 1] + '…'
         band_state = 'подключена' if self.connected else 'не подключена'
         status = {'ready': 'подключена', 'stop_written': 'стоп отправлен',
-                  'forward_written': 'команда вперед отправлена'}.get(self.car_status(), self.car_status())
+                  'forward_written': 'вперед', 'backward_written': 'назад'}.get(self.car_status(), self.car_status())
         self.info.set_text(f'Повязка   {band}   {band_state}\nМашинка   {car}   {status}')
+        bands = list(self.bands)
+        cars = list(self.cars)
+        self.band_count.set_text(f'{len(bands)} найдено' + (', прокрутка' if len(bands) > 4 else ''))
+        self.car_count.set_text(f'{len(cars)} найдено' + (', прокрутка' if len(cars) > 4 else ''))
+        for i, button in enumerate(self.band_buttons):
+            index = self.band_page * 4 + i
+            button.label.set_text(bands[index] if index < len(bands) else '—')
+            button.ax.set_facecolor('#c9e6ef' if index == self.band_index and index < len(bands) else '#e5ebee')
+        for i, button in enumerate(self.car_buttons):
+            index = self.car_page * 4 + i
+            if index < len(cars):
+                name = cars[index]['name']
+                name_limit = 11 if width < 850 else 15
+                if len(name) > name_limit:
+                    name = name[:name_limit - 1] + '…'
+                button.label.set_text(f"{index + 1}. {name}  {cars[index]['id'][-4:]}")
+            else:
+                button.label.set_text('—')
+            button.ax.set_facecolor('#c9e6ef' if index == self.car_index and index < len(cars) else '#e5ebee')
+        now = time.monotonic()
+        sensor_lines = []
+        for name in ('O1', 'O2', 'T3', 'T4'):
+            value, timestamp = self.monitor.resistances.get(name, (None, 0)) if self.monitor else (None, 0)
+            if now - timestamp >= 3 or value is None:
+                text = 'ожидаем'
+                color = '#aab8bf'
+            elif not math.isfinite(value):
+                text = '∞'
+                color = '#d55b53'
+            else:
+                text = f'{value / 1000:,.0f} кОм'.replace(',', ' ')
+                color = '#4789a8'
+            self.sensor_marks[name].set_facecolor(color)
+            sensor_lines.append(f'{name}     {text}')
+        self.sensors.set_text('\n'.join(sensor_lines))
         label = {0: 'глаза открыты', 1: 'глаза закрыты'}.get(self.label, 'ожидаем сигнал') if time.monotonic() - self.last_psd < 1 else 'ожидаем сигнал'
-        self.sync_button.label.set_text('Выключить синхронизацию' if self.sync else 'Включить синхронизацию')
-        self.state.set_text(f'{label}\n{self.message}')
+        self.sync_button.label.set_text('Остановить движение' if self.sync else 'Синхронизация')
+        wrap = max(26, int(52 * min(1.0, width / 1000)))
+        lines = textwrap.wrap(self.message, width=wrap, max_lines=3, placeholder='…')
+        self.state.set_text(f'{label}\n' + '\n'.join(lines))
         self.figure.canvas.draw_idle()
 
     def close(self, _):
-        self.stop(None)
-        if self.car is not None:
-            time.sleep(.5)
-            self.car.terminate()
-            try:
-                self.car.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                self.car.kill()
-        if self.device is not None:
-            try:
-                if self.connected:
-                    self.device.stop()
-                    self.device.disconnect()
-            finally:
-                self.device.release()
-        if self.car_dir:
-            self.car_dir.cleanup()
+        self.disconnect(None)
         self.log.close()
 
 

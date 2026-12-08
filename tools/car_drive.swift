@@ -20,6 +20,8 @@ final class Car: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     var pendingCommand = ""
     var pending = false
     var finished = false
+    var failing = false
+    var failureStopSent = false
 
     init(name: String, directory: URL) {
         self.name = name
@@ -35,11 +37,18 @@ final class Car: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func fail(_ message: String) {
+        if failing { finished = true; return }
         status("error " + message)
         if let peer, let writer, peer.state == .connected {
-            peer.writeValue(Data("S".utf8), for: writer, type: .withResponse)
+            failing = true
+            responseDeadline = Date().addingTimeInterval(1)
+            if !pending {
+                failureStopSent = true
+                peer.writeValue(Data("S".utf8), for: writer, type: .withResponse)
+            }
+        } else {
+            finished = true
         }
-        finished = true
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
@@ -64,7 +73,9 @@ final class Car: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
         let local = advertisementData[CBAdvertisementDataLocalNameKey] as? String
-        if local == name || peripheral.name == name { found[peripheral.identifier] = peripheral }
+        if peripheral.identifier.uuidString == name || local == name || peripheral.name == name {
+            found[peripheral.identifier] = peripheral
+        }
     }
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         peripheral.discoverServices([uart])
@@ -100,11 +111,24 @@ final class Car: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         peer.writeValue(Data(value.utf8), for: writer, type: .withResponse)
     }
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
-        if error != nil { fail("write failed"); return }
+        if failing {
+            if failureStopSent {
+                finished = true
+            } else if let writer, peripheral.state == .connected {
+                failureStopSent = true
+                responseDeadline = Date().addingTimeInterval(1)
+                peripheral.writeValue(Data("S".utf8), for: writer, type: .withResponse)
+            } else {
+                finished = true
+            }
+            return
+        }
+        if error != nil { pending = false; fail("write failed"); return }
         pending = false
         if phase == "ready" && pendingCommand != lastCommand {
             lastCommand = pendingCommand
-            status(lastCommand == "S" ? "stop_written" : "forward_written")
+            let states = ["S": "stop_written", "F,100": "forward_written", "B,100": "backward_written"]
+            status(states[lastCommand] ?? "stop_written")
         }
         if phase == "ping" || phase == "stop" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
@@ -113,6 +137,7 @@ final class Car: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         }
     }
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard !failing else { return }
         guard error == nil, let data = characteristic.value else { fail("read failed"); return }
         let value = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         if phase == "ping" && value == "OK" {
@@ -129,15 +154,21 @@ final class Car: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         } else { fail("firmware reply timed out") }
     }
     func tick() {
+        if failing {
+            if Date() >= responseDeadline { finished = true }
+            return
+        }
         if pending && Date() >= responseDeadline { fail("write timed out"); return }
         if (phase == "ping" || phase == "stop") && Date() >= responseDeadline { fail("firmware reply timed out"); return }
-        guard phase == "ready", !pending, Date() >= nextWrite else { return }
-        nextWrite = Date().addingTimeInterval(0.35)
+        guard phase == "ready", !pending else { return }
         let commandFile = directory.appendingPathComponent("command")
         let attrs = try? FileManager.default.attributesOfItem(atPath: commandFile.path)
         let updated = attrs?[.modificationDate] as? Date ?? .distantPast
         let content = (try? String(contentsOf: commandFile, encoding: .utf8)) ?? "S"
-        let command = Date().timeIntervalSince(updated) < 1.0 && content.trimmingCharacters(in: .whitespacesAndNewlines) == "F,100" ? "F,100" : "S"
+        let requested = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let command = Date().timeIntervalSince(updated) < 1.0 && ["F,100", "B,100"].contains(requested) ? requested : "S"
+        guard command != lastCommand || Date() >= nextWrite else { return }
+        nextWrite = Date().addingTimeInterval(0.35)
         write(command)
     }
 }

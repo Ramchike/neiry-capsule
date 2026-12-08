@@ -29,8 +29,11 @@ case "${1:-}" in
         if [[ ! -x .venv/bin/python ]]; then
             python3.11 -m venv .venv || exit 1
         fi
+        if ! .venv/bin/python -m pip --version >/dev/null 2>&1; then
+            .venv/bin/python -m ensurepip || exit 1
+        fi
         .venv/bin/python -m pip install -r requirements.txt || exit 1
-        exec .venv/bin/python -c 'from pathlib import Path; import matplotlib, numpy; from CapsuleSDK.Capsule import Capsule; Capsule(str(Path("CapsuleSDK/libCapsuleClient.dylib").absolute())); print("SDK и зависимости готовы. Команда для запуска: ./run exam --help")'
+        exec .venv/bin/python -c 'from pathlib import Path; import matplotlib, numpy; from CapsuleSDK.Capsule import Capsule; Capsule(str(Path("CapsuleSDK/libCapsuleClient.dylib").absolute())); print("SDK и зависимости готовы. Команда для запуска: ./run control")'
         ;;
     exam) script=live; shift; args=(--exam "$@") ;;
     live) script=live; shift; args=("$@") ;;
