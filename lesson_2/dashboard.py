@@ -56,13 +56,14 @@ class ControllerWorker:
             alpha = app.last_alpha.get(name) if now - app.last_psd < 1 else None
             sensors[name] = {'contact': contact, 'alpha': round(alpha, 2) if alpha is not None and math.isfinite(alpha) else None}
         selected = app.selected_car()
+        signal_good = bool(app.connected and app.monitor and app.monitor.contact_ok() and now - app.last_psd < 1)
         model_report = app.model.get('report', {}) if app.model else {}
         state = {'loading': False, 'bands': [{'id': key, 'name': name} for key, name in list(app.bands.items())],
                  'cars': list(app.cars), 'selected_band': app.selected_band(), 'selected_car': selected['id'] if selected else None,
                  'band_connected': app.connected, 'car_status': app.car_status(), 'sync': app.sync,
                  'calibrated': app.calibrated, 'calibration_active': app.calibration is not None,
                  'calibration_block': app.calibration.block + 1 if app.calibration else None,
-                 'label': app.label if now - app.last_psd < 1 and app.connected else None,
+                 'label': app.label if signal_good else None, 'signal_good': signal_good,
                  'command': app.last_command, 'sensors': sensors, 'message': app.message,
                  'ready_for_pilot': app.model.get('ready_for_pilot') if app.calibrated and app.model else None,
                  'model_report': {k: model_report.get(k) for k in ('5', '6')}, 'log': str(app.log.name)}

@@ -9,33 +9,45 @@
   <script defer src="app.js"></script>
 </head>
 <body>
-  <header class="topbar"><div class="brand"><span class="brand-mark">N</span><strong>Neiry Car</strong><span class="brand-context">Нейроинтерфейс</span></div><div class="top-status"><span id="status-dot" class="dot"></span><span id="status-text">Запускаем</span></div></header>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">N</span><strong>Neiry Car</strong></div>
+    <div class="top-actions"><span id="status-text" class="mode">Запускаем</span><button class="button stop" data-action="stop">Остановить</button></div>
+  </header>
   <main>
-    <div class="page-heading"><div><div class="eyebrow">РАБОЧАЯ ПАНЕЛЬ</div><h1>Управление машинкой</h1></div><button id="stop" class="button stop" data-action="stop">Остановить</button></div>
-    <nav class="tabs" aria-label="Разделы">
-      <button class="tab active" data-tab="control" aria-selected="true">Управление</button>
-      <button class="tab" data-tab="signal" aria-selected="false">Сигнал и контакты</button>
-    </nav>
-    <section id="control" class="panel-view">
-      <div class="section-heading"><div><h2>Подключение</h2><p>Найдите и выберите устройства</p></div><button class="button secondary" data-action="scan">Найти устройства</button></div>
+    <div class="heading"><div><p class="eyebrow">ПАНЕЛЬ УПРАВЛЕНИЯ</p><h1>Neiry Car</h1></div><button id="connection-toggle" class="button secondary" aria-expanded="true" aria-controls="connection">Подключение</button></div>
+    <div id="notification" class="notice" role="alert" hidden><span id="notification-text"></span><button id="notice-dismiss" aria-label="Закрыть уведомление">×</button></div>
+    <section id="connection" class="connection" aria-labelledby="connection-title">
+      <div class="section-title"><div><h2 id="connection-title">Подключение</h2><p>Найдите и выберите устройства</p></div><button class="button secondary" data-action="scan">Найти устройства</button></div>
       <div class="device-grid">
-        <div class="device"><div class="device-label">Повязка <span id="band-status" class="state">Не подключена</span></div><label class="field-label" for="band">Нейроинтерфейс</label><select id="band"><option value="">Нет устройств</option></select></div>
-        <div class="device"><div class="device-label">Машинка <span id="car-status" class="state">Не подключена</span></div><label class="field-label" for="car">Bluetooth-машинка</label><select id="car"><option value="">Нет устройств</option></select></div>
+        <div><label for="band">Повязка <span id="band-status" class="state">Не подключена</span></label><select id="band"><option value="">Повязки не найдены</option></select></div>
+        <div><label for="car">Машинка <span id="car-status" class="state">Не подключена</span></label><select id="car"><option value="">Машинки не найдены</option></select></div>
       </div>
       <div class="action-row"><button class="button primary" data-action="connect">Подключить</button><button class="button secondary" data-action="disconnect">Отключить</button></div>
-      <div class="section-heading calibration-heading"><div><h2>Калибровка</h2><p>Чередуйте открытые и закрытые глаза по подсказке</p></div><span class="counter" id="block-count">6 блоков</span></div>
-      <div class="calibration"><div class="calibration-copy"><strong id="calibration-status">Ожидает калибровки</strong><span id="message" aria-live="polite">Найдите устройства и выберите нужные</span></div><div class="action-row"><button class="button secondary" data-action="calibrate">Калибровка</button><button class="button secondary" data-action="begin_block">Начать блок</button></div></div>
-      <div class="section-heading session-heading"><div><h2>Синхронизация</h2><p>Открыты — вперед, закрыты — назад</p></div></div>
-      <div class="session-row"><div><span class="field-label">Состояние глаз</span><strong id="eyes">Ожидаем сигнал</strong></div><div><span class="field-label">Команда машинке</span><strong id="command">Стоп</strong></div><button id="toggle" class="button primary" data-action="toggle">Включить синхронизацию</button></div>
+    </section>
+    <div class="connection-summary"><span id="footer-band">Повязка не подключена</span><span id="footer-car">Машинка не подключена</span></div>
+    <nav class="tabs" aria-label="Разделы">
+      <button class="tab active" data-tab="control" aria-selected="true">Управление</button>
+      <button class="tab" data-tab="signal" aria-selected="false">Датчики</button>
+    </nav>
+    <section id="control" class="panel-view">
+      <div class="console">
+        <p class="eyebrow">СОСТОЯНИЕ ГЛАЗ</p>
+        <h2 id="eyes" aria-live="polite">Ожидаем сигнал</h2>
+        <p class="command-line">Машинка: <strong id="command">стоп</strong></p>
+        <div class="hero-actions"><button id="toggle" class="button primary large" data-action="toggle">Включить синхронизацию</button><span id="footer-sync">Синхронизация выключена</span></div>
+      </div>
+      <section class="calibration" aria-labelledby="calibration-title">
+        <div><p class="eyebrow">КАЛИБРОВКА <span id="block-count">6 БЛОКОВ</span></p><h2 id="calibration-title">Калибровка</h2><strong id="calibration-status">Ожидает калибровки</strong><p id="message" aria-live="polite">Найдите устройства и выберите нужные</p></div>
+        <div class="action-row"><button class="button secondary" data-action="calibrate">Калибровка</button><button class="button secondary" data-action="begin_block">Начать блок</button></div>
+      </section>
     </section>
     <section id="signal" class="panel-view" hidden>
-      <div class="section-heading"><div><h2>Каналы повязки</h2><p>Контакт и мощность альфа-ритма 8–13 Гц</p></div><span class="state">Обновление в реальном времени</span></div>
+      <div class="section-title"><div><h2>Датчики повязки</h2><p>Контакт и альфа-мощность 8–13 Гц</p></div></div>
       <div class="metrics" id="metrics"></div>
       <div class="chart-heading"><div><h2>Альфа-мощность</h2><p>Последние значения по каналам, мкВ²</p></div><div class="legend"><span>O1</span><span>O2</span><span>T3</span><span>T4</span></div></div>
       <div class="chart"><canvas id="chart" aria-label="История мощности альфа-ритма"></canvas><span id="chart-empty">Ожидаем свежий сигнал</span></div>
       <p class="log-path">Журнал сессии: <span id="log-path">—</span></p>
     </section>
-    <footer><span id="footer-band">Повязка не подключена</span><span id="footer-car">Машинка не подключена</span><span id="footer-sync">Синхронизация выключена</span></footer>
   </main>
 </body>
 </html>

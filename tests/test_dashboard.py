@@ -77,6 +77,24 @@ class DashboardTest(unittest.TestCase):
         self.assertFalse(app.sync)
         self.assertFalse(worker.action('toggle')['ok'])
 
+    def test_signal_label_requires_fresh_contact(self):
+        app = FakeApp()
+        worker = ControllerWorker(lambda: app)
+        app.connected = True
+        app.label = 1
+        app.last_psd = time.monotonic()
+        app.monitor = MagicMock()
+        app.monitor.resistances = {}
+        app.monitor.contact_ok.return_value = False
+        worker._publish(app)
+        self.assertIsNone(worker.get_state()['label'])
+        app.monitor.contact_ok.return_value = True
+        worker._publish(app)
+        self.assertEqual(worker.get_state()['label'], 1)
+        app.last_psd -= 3
+        worker._publish(app)
+        self.assertIsNone(worker.get_state()['label'])
+
     def test_controller_failure_stops_and_publishes_error(self):
         app = FakeApp()
         def fail():

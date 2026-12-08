@@ -16,3 +16,7 @@ __pycache__/
 *.edf
 
 /.peacock/
+
+/node_modules/
+/test-results/
+/playwright-report/
