@@ -27,11 +27,11 @@ def predict(model, x):
     return int(np.argmin(distances))  # 0 open, 1 closed
 
 
-def train(path, *, allow_synthetic=False):
+def train(path):
     summary = json.loads((path / "summary.json").read_text())
     if not summary.get("completed") or summary.get("error"):
         raise ValueError("A completed recording without contact errors is required")
-    if summary.get("device") != "band" and not (allow_synthetic and summary.get("device") == "synthetic"):
+    if summary.get("device") != "band":
         raise ValueError("Training requires a real band recording")
     channels = summary["channels"]
     if not {"T3", "T4", "O1", "O2"}.issubset(channels):

@@ -15,7 +15,7 @@
 ```sh
 ./run setup /путь/к/CapsuleSDK
 .venv/bin/python -m unittest discover -s tests
-./run simulate
+.venv/bin/python tools/replay_dashboard.py
 ./run exam --serial НОМЕР_ПОВЯЗКИ --car neuro_car_red
 ```
 

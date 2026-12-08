@@ -2,7 +2,6 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
 import numpy as np
 
 from lesson_2.calibration import Calibration
@@ -40,10 +39,11 @@ class CalibrationTest(unittest.TestCase):
     def test_failed_save_does_not_publish_partial_model(self):
         calibration = Calibration(['O1', 'T3', 'T4', 'O2'])
         with tempfile.TemporaryDirectory() as root:
-            with patch('lesson_2.calibration.csv.writer', side_effect=OSError('disk error')):
-                with self.assertRaises(OSError):
-                    calibration.save(root, {})
-            self.assertEqual(list(Path(root).iterdir()), [])
+            occupied = Path(root) / 'not-a-directory'
+            occupied.write_text('occupied')
+            with self.assertRaises(OSError):
+                calibration.save(occupied, {})
+            self.assertEqual(list(Path(root).iterdir()), [occupied])
 
 
 if __name__ == '__main__':

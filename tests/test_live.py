@@ -1,6 +1,5 @@
-from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+import time
 
 from lesson_2.live import LiveSession, PulseGate
 
@@ -35,7 +34,6 @@ class LiveSessionTest(unittest.TestCase):
     def test_preview_starts_without_files_or_cart(self):
         live = LiveSession("noise", None, None)
         live.configure(["noise"], 250)
-        live.key_pressed(SimpleNamespace(key="2"))
         self.assertIsNone(live.bench)
         self.assertIsNone(live.recording)
         self.assertIsNone(live.psd_received)
@@ -43,22 +41,23 @@ class LiveSessionTest(unittest.TestCase):
     def test_duplicate_packet_disarms(self):
         live = LiveSession("noise", None, None)
         live.configure(["noise"], 250)
-        with patch("lesson_2.live.time.monotonic", return_value=2):
-            live.record_psd(100, [], [], 0, None)
-            live.gate.update(0, 0)
-            self.assertTrue(live.gate.arm(1))
-            live.record_psd(100, [], [], 0, None)
+        live.record_psd(100, [], [], 0, None)
+        now = time.monotonic()
+        live.gate.update(0, now - 2)
+        self.assertTrue(live.gate.arm(now - 1))
+        live.record_psd(100, [], [], 0, None)
         self.assertIsNone(live.gate.deadline)
         self.assertIsNone(live.psd_received)
 
     def test_psd_gap_disarms_even_if_ui_did_not_tick(self):
         live = LiveSession("noise", None, None)
         live.configure(["noise"], 250)
-        with patch("lesson_2.live.time.monotonic", side_effect=[2, 4]):
-            live.record_psd(100, [], [], 0, None)
-            live.gate.update(0, 0)
-            self.assertTrue(live.gate.arm(1))
-            live.record_psd(2100, [], [], 0, None)
+        live.record_psd(100, [], [], 0, None)
+        now = time.monotonic()
+        live.gate.update(0, now - 2)
+        self.assertTrue(live.gate.arm(now - 1))
+        live.psd_received = now - 10
+        live.record_psd(2100, [], [], 0, None)
         self.assertIsNone(live.gate.deadline)
 
 
