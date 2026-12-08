@@ -62,6 +62,7 @@ class App:
         self.last_timestamp = None
         self.sync = False
         self.last_command = 'S'
+        self.last_label = None
         self.decision = Decision()
         self.car = None
         self.car_dir = None
@@ -82,7 +83,7 @@ class App:
         self.button(.27, .61, .20, 'Повязка ›', self.next_band)
         self.button(.49, .61, .20, 'Машинка ›', self.next_car)
         self.button(.71, .61, .22, 'Подключить', self.connect)
-        self.button(.06, .11, .38, 'Включить синхронизацию', self.toggle)
+        self.sync_button = self.button(.06, .11, .38, 'Включить синхронизацию', self.toggle)
         self.button(.48, .11, .22, 'Стоп', self.stop)
         self.figure.canvas.mpl_connect('close_event', self.close)
         self.timer = self.figure.canvas.new_timer(interval=100)
@@ -100,6 +101,7 @@ class App:
         button.label.set_fontsize(10)
         button.on_clicked(callback)
         self.buttons.append(button)
+        return button
 
     def scan(self, _):
         if self.device is None:
@@ -261,6 +263,10 @@ class App:
             self.log_event(self.message)
         good = bool(self.connected and self.monitor and self.monitor.contact_ok() and now - self.last_psd < 1 and self.car_status() in ('ready', 'stop_written', 'forward_written'))
         command = self.decision.update(self.label, self.sync and good, now)
+        label = self.label if good else None
+        if label != self.last_label:
+            self.log_event('Состояние ' + {0: 'глаза открыты', 1: 'глаза закрыты'}.get(label, 'неизвестно'))
+            self.last_label = label
         if command != self.last_command:
             self.log_event('Команда ' + command)
             self.last_command = command
@@ -276,7 +282,8 @@ class App:
         status = {'ready': 'подключена', 'stop_written': 'стоп отправлен',
                   'forward_written': 'команда вперед отправлена'}.get(self.car_status(), self.car_status())
         self.info.set_text(f'Повязка   {band}   {band_state}\nМашинка   {car}   {status}')
-        label = {0: 'глаза открыты', 1: 'глаза закрыты'}.get(self.label, 'ожидаем сигнал')
+        label = {0: 'глаза открыты', 1: 'глаза закрыты'}.get(self.label, 'ожидаем сигнал') if time.monotonic() - self.last_psd < 1 else 'ожидаем сигнал'
+        self.sync_button.label.set_text('Выключить синхронизацию' if self.sync else 'Включить синхронизацию')
         self.state.set_text(f'{label}\n{self.message}')
         self.figure.canvas.draw_idle()
 
