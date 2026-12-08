@@ -49,7 +49,8 @@ class Decision:
 
 
 class App:
-    def __init__(self):
+    def __init__(self, *, headless=False):
+        self.headless = headless
         self.cap = Capsule(str(ROOT / 'CapsuleSDK/libCapsuleClient.dylib'))
         self.cap.set_log_level(Capsule_Log_Level.Error)
         self.loc = DeviceLocator(self.cap.get_lib())
@@ -93,6 +94,8 @@ class App:
         (ROOT / 'logs').mkdir(mode=0o700, exist_ok=True)
         self.log = (ROOT / 'logs' / time.strftime('%Y%m%d-%H%M%S-control.log')).open('a', buffering=1)
         os.chmod(self.log.name, 0o600)
+        if self.headless:
+            return
         self.figure = plt.figure(figsize=(13, 8), facecolor='#f6f7f8')
         self.figure.canvas.manager.set_window_title('Neiry Car')
         self.figure.text(.05, .93, 'Neiry Car', fontsize=23, weight='bold', color='#19242c')
@@ -483,6 +486,8 @@ class App:
             self.last_paint = now
 
     def paint(self):
+        if getattr(self, 'headless', False):
+            return
         band = self.selected_band() or ('не выбрана' if self.bands else 'не найдена')
         selected_car = self.selected_car()
         car = selected_car['name'] if selected_car else ('не выбрана' if self.cars else 'не найдена')
