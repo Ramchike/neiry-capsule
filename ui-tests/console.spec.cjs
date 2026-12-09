@@ -14,3 +14,24 @@ for (const viewport of [{width: 1300, height: 800}, {width: 640, height: 500}]) 
     expect(errors).toEqual([]);
   });
 }
+
+
+test('shows a new eye prediction on the next 100 ms poll', async ({page}) => {
+  const start = new Date('2026-01-01T00:00:00Z');
+  await page.clock.install({time: start});
+  await page.clock.pauseAt(new Date(start.getTime() + 1000));
+  await page.addInitScript(() => {
+    window.prediction = 0;
+    window.pywebview = {api: {get_state: async () => ({
+      band_connected: true,
+      car_status: 'ready',
+      calibrated: true,
+      label: window.prediction,
+    })}};
+  });
+  await page.goto('/');
+  await expect(page.locator('#eyes')).toHaveText('По модели глаза открыты');
+  await page.evaluate(() => { window.prediction = 1; });
+  await page.clock.runFor(100);
+  await expect(page.locator('#eyes')).toHaveText('По модели глаза закрыты');
+});

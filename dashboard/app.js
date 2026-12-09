@@ -2,10 +2,16 @@
 const $ = id => document.getElementById(id);
 const colors = {O1:'#4470d8', O2:'#20a37c', T3:'#e8a147', T4:'#a37bd3'};
 const channels = Object.keys(colors);
+const STATE_POLL_MS = 100;
+const CHART_SAMPLE_MS = 500;
 const history = [];
+let lastChartSample = -Infinity;
 let activeTab = 'control';
 let bridge = null;
-function setText(id,value){$(id).textContent=value;}
+function setText(id, value) {
+  const element = $(id);
+  if (element.textContent !== value) element.textContent = value;
+}
 function selectOptions(element,items,selected,placeholder){
   const key=JSON.stringify([items,selected]); if(element.dataset.key===key)return;
   element.dataset.key=key; element.replaceChildren();
@@ -47,7 +53,7 @@ function update(state){
     button.dataset.action='calibrate';
     setText('toggle','Начать калибровку');
   } else {
-    setText('eyes',state.label===0?'Глаза открыты':state.label===1?'Глаза закрыты':'Ожидаем сигнал');
+    setText('eyes',state.label===0?'По модели глаза открыты':state.label===1?'По модели глаза закрыты':'Ожидаем сигнал');
     button.dataset.action='toggle';
     setText('toggle',state.sync?'Выключить синхронизацию':'Включить синхронизацию');
   }
@@ -66,9 +72,16 @@ function update(state){
     node.children[1].textContent=sensor.alpha==null?'—':`${sensor.alpha} мкВ²`;
     node.children[2].textContent=sensor.contact==null?'Контакт: ожидаем':`Контакт: ${sensor.contact} кОм`;
   }
-  const values=channels.map(ch=>(state.sensors||{})[ch]?.alpha ?? null);
-  if(values.some(Number.isFinite)){history.push(values);if(history.length>60)history.shift();}
-  if(activeTab==='signal')drawChart();
+  const now = window.performance.now();
+  if (now - lastChartSample >= CHART_SAMPLE_MS) {
+    lastChartSample = now;
+    const values = channels.map(ch => state.sensors?.[ch]?.alpha ?? null);
+    if (values.some(Number.isFinite)) {
+      history.push(values);
+      if (history.length > 60) history.shift();
+    }
+    if (activeTab === 'signal') drawChart();
+  }
 }
 function drawChart(){
   const canvas=$('chart'),rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return;
@@ -94,5 +107,5 @@ document.querySelectorAll('[data-action]').forEach(button=>button.addEventListen
 $('band').addEventListener('change',e=>call('select_band',e.target.value));$('car').addEventListener('change',e=>call('select_car',e.target.value));
 document.querySelectorAll('[data-tab]').forEach(tab=>tab.addEventListener('click',()=>{activeTab=tab.dataset.tab;document.querySelectorAll('[data-tab]').forEach(t=>{const selected=t===tab;t.classList.toggle('active',selected);t.setAttribute('aria-selected',selected);});$('control').hidden=activeTab!=='control';$('signal').hidden=activeTab!=='signal';if(activeTab==='signal')drawChart();}));
 window.addEventListener('resize',()=>{if(activeTab==='signal')drawChart();});
-function start(api){if(bridge)return;bridge=api;poll();setInterval(poll,500);}
+function start(api){if(bridge)return;bridge=api;poll();setInterval(poll, STATE_POLL_MS);}
 if(window.pywebview?.api)start(window.pywebview.api);else window.addEventListener('pywebviewready',()=>start(window.pywebview.api));
