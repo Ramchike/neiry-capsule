@@ -1,2 +1,2 @@
-Start.bat text eol=crlf
+Start.bat -text
 Start.command text eol=lf
