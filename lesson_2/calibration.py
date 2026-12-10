@@ -64,15 +64,15 @@ class Calibration:
     def model(self):
         if not self.done or self.error:
             raise ValueError('Калибровка не завершена')
-        groups = [np.concatenate([np.asarray(self.blocks[i]) for i in indices]) for indices in ((0, 2), (1, 3))]
+        feature_indices = [self.channels.index(channel) for channel in ('O1', 'O2')]
+        groups = [np.concatenate([self.blocks[i] for i in indices])[:, feature_indices]
+                  for indices in ((0, 2), (1, 3))]
         centers = np.array([group.mean(axis=0) for group in groups])
         residuals = np.concatenate([group - centers[i] for i, group in enumerate(groups)])
         variance = np.maximum(np.var(residuals, axis=0), .1)
-        for i, channel in enumerate(self.channels):
-            if channel not in ('O1', 'O2'):
-                variance[i] = 1e20
         distances = np.sum(residuals ** 2 / variance, axis=1)
-        model = dict(channels=self.channels, centers=centers.tolist(), variance=variance.tolist(),
+        model = dict(channels=self.channels, feature_indices=feature_indices,
+                     centers=centers.tolist(), variance=variance.tolist(),
                      feature='log_alpha_8_13_O1_O2', device='band',
                      max_distance=max(25.0, float(np.quantile(distances, .99)) * 3))
         report = {}

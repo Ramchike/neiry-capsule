@@ -19,7 +19,7 @@ async def scan_cars(found, stopped):
     def on_detected(device, advertisement):
         name = advertisement.local_name or device.name or ""
         if name.lower().startswith("neuro_car_"):
-            found(device, name)
+            found(device.address, name, device)
 
     async with BleakScanner(on_detected):
         deadline = time.monotonic() + SCAN_SECONDS
@@ -39,6 +39,9 @@ class BluetoothCar:
         self.changed = None
         self.thread = threading.Thread(target=self.worker, daemon=True)
         self.thread.start()
+
+    def is_active(self):
+        return self.thread.is_alive()
 
     def worker(self):
         try:

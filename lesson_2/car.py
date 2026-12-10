@@ -4,6 +4,8 @@ import asyncio
 import threading
 import time
 
+from bleak import BleakClient, BleakScanner
+
 RX = "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"
 SERVICE = "6E400001-B5A3-F393-E0A9-E50E24DCCA9E"
 
@@ -55,7 +57,6 @@ class Car:
                     previous = cmd
                 await asyncio.sleep(.2)
             return
-        from bleak import BleakClient, BleakScanner
         devices = await BleakScanner.discover(timeout=10)
         matches = [d for d in devices if d.name == self.name]
         if len(matches) != 1:
@@ -76,7 +77,6 @@ class Car:
 
 
 async def scan():
-    from bleak import BleakScanner
     devices = await BleakScanner.discover(timeout=10, return_adv=True)
     found = 0
     for device, adv in devices.values():
@@ -106,7 +106,6 @@ if __name__ == "__main__":
                 return
             if not args.name:
                 raise ValueError("--name is required")
-            from bleak import BleakClient, BleakScanner
             devices = await BleakScanner.discover(timeout=10)
             matches = [d for d in devices if d.name == args.name]
             if len(matches) != 1:

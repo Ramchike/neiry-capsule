@@ -1,4 +1,5 @@
 """Local webview interface backed by the existing Neiry controller."""
+import argparse
 import math
 import os
 import queue
@@ -6,6 +7,8 @@ import sys
 import threading
 import time
 from pathlib import Path
+
+import webview
 
 os.environ.setdefault('MPLBACKEND', 'Agg')
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,7 +18,7 @@ from lesson_2.control import App
 
 class ControllerWorker:
     """Keep SDK updates and all control actions on a single worker thread."""
-    def __init__(self, factory=lambda: App(headless=True, use_bleak=True)):
+    def __init__(self, factory=lambda: App(headless=True)):
         self._factory = factory
         self._queue = queue.Queue(maxsize=32)
         self._lock = threading.Lock()
@@ -122,11 +125,8 @@ class API:
         return self._worker.action(name, value)
 
 
-def main(*, use_bleak=True, serial=None, car_id=None):
-    if not use_bleak and sys.platform != 'darwin':
-        raise SystemExit('Стендовый режим Swift работает на macOS')
-    import webview
-    worker = ControllerWorker(lambda: App(headless=True, use_bleak=use_bleak, serial=serial, car_id=car_id))
+def main(*, serial=None, car_id=None, app_factory=App):
+    worker = ControllerWorker(lambda: app_factory(headless=True, serial=serial, car_id=car_id))
     window = webview.create_window('Neiry Car', str(ROOT / 'dashboard' / 'index.html'), js_api=API(worker),
                                    width=1300, height=850, min_size=(640, 500))
     window.events.closed += worker.close
@@ -138,8 +138,5 @@ def main(*, use_bleak=True, serial=None, car_id=None):
 
 
 if __name__ == '__main__':
-    import argparse
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--swift', action='store_true', help='Стендовый транспорт CoreBluetooth из рабочей репы')
-    args = parser.parse_args()
-    main(use_bleak=not args.swift)
+    argparse.ArgumentParser(description='Окно управления Neiry Car').parse_args()
+    main()

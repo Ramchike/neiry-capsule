@@ -4,6 +4,9 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from lesson_2.sdk import capsule_library
 
 
 def main():
@@ -12,20 +15,14 @@ def main():
     parser.add_argument("--car-id", help="Идентификатор машинки из поиска Bluetooth")
     args = parser.parse_args()
 
-    sys.path.insert(0, str(ROOT))
-    from lesson_2.sdk import capsule_library
     try:
         capsule_library()
     except OSError as error:
         parser.exit(1, f"{error}\n")
 
-    import matplotlib.pyplot as plt
-    from lesson_2.control import App
-
-    app = App(use_bleak=True, serial=args.serial, car_id=args.car_id)
-    if args.serial or args.car_id:
-        app.scan(None)
-    plt.show()
+    # Keep --help and the SDK error available before importing the controller.
+    from lesson_2.control import main as open_window
+    open_window(serial=args.serial, car_id=args.car_id)
 
 
 if __name__ == "__main__":

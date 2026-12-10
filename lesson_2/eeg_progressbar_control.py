@@ -18,6 +18,9 @@ from CapsuleSDK.Capsule import Capsule, Capsule_Log_Level
 from CapsuleSDK.Device import Device, Device_Connection_Status
 from CapsuleSDK.DeviceLocator import DeviceLocator
 from CapsuleSDK.DeviceType import DeviceType
+from lesson_2.car import Car, Decision
+from lesson_2.model import features, predict
+from lesson_2.session import LessonSession
 
 
 GUIDED = os.getenv("CAPSULE_GUIDED") == "1"
@@ -143,7 +146,6 @@ def on_psd(_device, psd):
             controller.set(decision.command(False, False, time.monotonic()))
             return
         last_psd_timestamp = timestamp
-        from lesson_2.model import features, predict
         good = quality.contact_ok()
         try:
             closed = predict(model, features(psd_frequencies, psd_values)) == 1
@@ -378,8 +380,10 @@ def main():
         raise RuntimeError(session.error)
 
 
-def run_device(files, interaction=None):
-    global locator, recording_started_at, session, progress, quality, model, controller, decision
+def run_device(files, interaction=None, *, serial=None):
+    global locator, recording_started_at, session, progress, quality, model, controller, decision, TARGET_SERIAL
+
+    TARGET_SERIAL = serial or os.getenv("CAPSULE_SERIAL")
 
     library = "CapsuleClient.dll" if sys.platform.startswith("win") else "libCapsuleClient.dylib"
     capsule = Capsule(str(ROOT / "CapsuleSDK" / library))
@@ -413,7 +417,6 @@ def run_device(files, interaction=None):
 
         prepare_eeg_buffers()
         if GUIDED and interaction is None:
-            from lesson_2.session import LessonSession
             session = LessonSession(ROOT / "recordings", channel_names, sample_rate,
                                     os.getenv("CAPSULE_DEVICE", "band"), files)
             files.callback(session.finish)
@@ -425,8 +428,6 @@ def run_device(files, interaction=None):
         elif os.getenv("CAPSULE_MODEL"):
             if os.getenv("CAPSULE_DEVICE", "band") != "band":
                 raise RuntimeError("Запуск модели разрешен только с физической повязкой")
-            from lesson_2.session import LessonSession
-            from lesson_2.car import Car, Decision
             model = json.loads(Path(os.environ["CAPSULE_MODEL"]).read_text())
             if model["channels"] != channel_names or not model.get("ready_for_pilot") or model.get("device") != "band":
                 raise RuntimeError("Модель не прошла проверку или каналы не совпадают")

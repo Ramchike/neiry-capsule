@@ -20,8 +20,9 @@ class CalibrationTest(unittest.TestCase):
             calibration.tick(start + 4, True)
         self.assertTrue(calibration.done)
         model = calibration.model()
+        self.assertEqual(model['feature_indices'], [0, 3])
         self.assertEqual(predict(model, np.log([1, 1, 1, 1])), 0)
-        self.assertEqual(predict(model, np.log([2, 1, 1, 2])), 1)
+        self.assertEqual(predict(model, np.log([2, 300, 500, 2])), 1)
         self.assertTrue(model['ready_for_pilot'])
         with tempfile.TemporaryDirectory() as root:
             path = calibration.save(root, model)

@@ -13,6 +13,7 @@ def main():
     except OSError as error:
         parser.exit(1, f"{error}\n")
 
+    # Check the SDK before importing the controller and its native bindings.
     from lesson_2.dashboard import main as open_dashboard
     open_dashboard(serial=args.serial, car_id=args.car_id)
 

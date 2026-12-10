@@ -31,10 +31,12 @@ class ContactMonitor:
 
     def update_resistances(self, packet):
         now = time.monotonic()
+        readings = []
         for i in range(len(packet)):
             name, value = packet.get_channel_name(i), packet.get_value(i)
             self.resistances[name] = (value, now)
-            yield name, value, now
+            readings.append((name, value, now))
+        return readings
 
     def update_eeg(self, packet, index, channel_count):
         raw = [packet.get_raw_value(ch, index) for ch in range(channel_count)]

@@ -128,7 +128,7 @@ class BleakTest(unittest.TestCase):
                 pass
 
         with patch.object(bluetooth_car, "BleakScanner", Scanner):
-            asyncio.run(bluetooth_car.scan_cars(app.add_bleak_car, stopped))
+            asyncio.run(bluetooth_car.scan_cars(app.add_car, stopped))
         self.assertEqual(list(app.car_devices), ["first", "second"])
         self.assertEqual(app.selected_car()["id"], "second")
 
@@ -148,7 +148,6 @@ class BleakTest(unittest.TestCase):
     def test_loss_of_contact_requires_manual_restart(self):
         app = App.__new__(App)
         app.headless = True
-        app.use_bleak = True
         app.loc = SimpleNamespace(update=lambda: None)
         app.started = app.connected = app.sync = True
         app.monitor = SimpleNamespace(contact_ok=lambda: False)

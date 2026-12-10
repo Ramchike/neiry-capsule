@@ -9,8 +9,16 @@ set -uo pipefail
 cd "$(dirname "$0")" || exit 1
 args=()
 case "${1:-}" in
-    control) script=control; shift; args=("$@") ;;
-    dashboard) script=dashboard; shift; args=("$@") ;;
+    control) script=control; script_path=tools/swift_dashboard.py; shift; args=(--matplotlib "$@") ;;
+    dashboard)
+        script=dashboard
+        shift
+        if [[ ${1:-} == --swift ]]; then
+            script_path=tools/swift_dashboard.py
+            shift
+        fi
+        args=("$@")
+        ;;
     setup)
         sdk=${2:-course/upstream/CapsuleSDK}
         if [[ $(uname -s) != Darwin || $(uname -m) != arm64 ]]; then
@@ -77,7 +85,7 @@ log=$(mktemp "logs/$(date +%Y%m%d-%H%M%S)-${script}.XXXXXX") || exit 1
 echo "Лог: $log"
 {
     echo "$(date '+%F %T %z') start $script device=${CAPSULE_DEVICE:-band} commit=$(git rev-parse --short HEAD 2>/dev/null || echo initial)"
-    .venv/bin/python -Bu "lesson_2/$script.py" ${args[@]+"${args[@]}"}
+    .venv/bin/python -Bu "${script_path:-lesson_2/$script.py}" ${args[@]+"${args[@]}"}
     result=$?
     echo "$(date '+%F %T %z') end $script exit=$result"
     exit "$result"

@@ -19,6 +19,8 @@ def features(frequencies, spectra):
 
 def predict(model, x):
     x = np.asarray(x)
+    if "feature_indices" in model:
+        x = x[model["feature_indices"]]
     centers = np.asarray(model["centers"])
     variance = np.asarray(model["variance"])
     distances = np.sum((x - centers) ** 2 / variance, axis=-1)

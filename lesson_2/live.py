@@ -402,8 +402,7 @@ def main():
     parser.add_argument("--speed", type=int, default=30, metavar="1–100", help="Exam pulse power in percent")
     args = parser.parse_args()
     mode = os.getenv("CAPSULE_DEVICE", "band")
-    if args.serial:
-        os.environ["CAPSULE_SERIAL"] = args.serial
+    serial = args.serial or os.getenv("CAPSULE_SERIAL")
     if args.exam and (mode != "band" or (not args.car and not args.preview_unvalidated)):
         parser.error("Для экзамена укажите физическую повязку и --car.")
     if args.preview_unvalidated and (not args.model or args.car):
@@ -412,7 +411,7 @@ def main():
         parser.error("Проверка непроверенной модели требует --exam, --car и --model.")
     if not 1 <= args.speed <= 100 or (not args.exam and args.speed != 30):
         parser.error("--speed принимает 1–100 и доступен в режиме exam.")
-    if mode == "band" and not os.getenv("CAPSULE_SERIAL"):
+    if mode == "band" and not serial:
         parser.error("Укажите серийный номер повязки в CAPSULE_SERIAL.")
     if args.model and mode != "band":
         parser.error("Живая модель требует физическую повязку.")
@@ -426,11 +425,13 @@ def main():
     if args.bench_unvalidated:
         print("Проверка модели на подставке. Возможны ложные команды; импульс разрешается вручную.")
 
+    # Keep argument validation usable before loading the SDK.
     from lesson_2.eeg_progressbar_control import run_device
+
     with ExitStack() as files:
         live = LiveSession(mode, model, args.car, exam=args.exam, speed=args.speed)
         files.callback(live.close)
-        run_device(files, interaction=live)
+        run_device(files, interaction=live, serial=serial)
 
 
 if __name__ == "__main__":
