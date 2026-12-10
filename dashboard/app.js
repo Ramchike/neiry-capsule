@@ -26,8 +26,9 @@ function update(state){
   selectOptions($('car'),state.cars||[],state.selected_car,'Машинки не найдены');
   const bandConnected = !!state.band_connected;
   const carConnected=['ready','stop_written','forward_written','backward_written'].includes(state.car_status);
+  const carConnecting = state.car_status === 'подключаем';
   setText('band-status',bandConnected?'Подключена':'Не подключена');
-  setText('car-status',carConnected?'Подключена':state.car_status==='подключаем'?'Подключаем':'Не подключена');
+  setText('car-status',carConnected?'Подключена':carConnecting?'Подключаем':'Не подключена');
   const connected = bandConnected && carConnected;
   if (connected !== wasConnected) { setConnection(!connected); wasConnected = connected; }
   const hasError = state.message && /ошибк|не удалось|потерян|выберите повязку|недостаточно данных|нестабильн/i.test(state.message);
@@ -35,9 +36,14 @@ function update(state){
   if (!hasError) lastError='';
   $('band-status').classList.toggle('connected',bandConnected);$('car-status').classList.toggle('connected',carConnected);
   const button = $('toggle');
+  const connectCar = $('connect-car');
   const active = !!state.calibration_active;
   const calibrated = !!state.calibrated;
   button.disabled = active && !!state.calibration_running;
+  connectCar.hidden = !bandConnected || active || !calibrated || carConnected || !!state.sync;
+  connectCar.disabled = carConnecting;
+  connectCar.dataset.action = state.selected_car ? 'connect' : 'choose_car';
+  setText('connect-car', carConnecting ? 'Подключаем машинку…' : 'Подключить машинку');
   $('recalibrate').hidden = !bandConnected || !calibrated || active || !!state.sync;
   $('command-line').hidden = !carConnected || !calibrated || active;
   setText('command',state.command==='F,100'?'вперед':state.command==='B,100'?'назад':'стоп');
@@ -55,11 +61,9 @@ function update(state){
     setText('toggle','Начать калибровку');
   } else {
     setText('eyes',state.label===0?'По модели глаза открыты':state.label===1?'По модели глаза закрыты':'Ожидаем сигнал');
-    const canToggle = carConnected || state.sync;
-    button.dataset.action = canToggle ? 'toggle' : 'open_connection';
-    setText('toggle', canToggle
-      ? (state.sync ? 'Выключить синхронизацию' : 'Включить синхронизацию')
-      : 'Подключить машинку');
+    button.dataset.action = 'toggle';
+    button.disabled = !carConnected && !state.sync;
+    setText('toggle', state.sync ? 'Выключить синхронизацию' : 'Включить синхронизацию');
   }
   const warning = calibrated && state.ready_for_pilot === false ? 'Ответы нестабильны. Рекомендуется откалибровать заново.' : '';
   const needsSignal = active && !state.calibration_running && !state.signal_good;
@@ -104,7 +108,29 @@ function markUnavailable(message){wasConnected=false;setConnection(true);$('togg
 function setConnection(open){const panel=$('connection');if(!open && panel.contains(document.activeElement))$('connection-toggle').focus();panel.hidden=!open;$('connection-toggle').setAttribute('aria-expanded',String(open));}
 $('connection-toggle').addEventListener('click',()=>setConnection($('connection').hidden));
 $('notice-dismiss').addEventListener('click',()=>{$('notification').hidden=true;});
-async function call(name,value){if(name==='open_connection'){setConnection(true);$('connection').scrollIntoView({behavior:'smooth'});return;}if(!bridge){showError('Приложение еще запускается');return;}try{const result=await bridge.action(name,value);if(!result.ok)showError(result.error);await poll();}catch(e){showError(`Ошибка: ${e.message}`);}}
+async function call(name, value) {
+  if (name === 'open_connection' || name === 'choose_car') {
+    setConnection(true);
+    if (name === 'choose_car') {
+      const car = $('car');
+      const target = car.options.length > 1 ? car : $('connection').querySelector('[data-action="scan"]');
+      target.focus();
+    }
+    $('connection').scrollIntoView({behavior:'smooth'});
+    return;
+  }
+  if (!bridge) {
+    showError('Приложение еще запускается');
+    return;
+  }
+  try {
+    const result = await bridge.action(name, value);
+    if (!result.ok) showError(result.error);
+    await poll();
+  } catch (e) {
+    showError(`Ошибка: ${e.message}`);
+  }
+}
 let polling=false;
 async function poll(){if(!bridge||polling)return;polling=true;try{update(await bridge.get_state());}catch(e){markUnavailable('Связь с приложением потеряна');}finally{polling=false;}}
 document.querySelectorAll('[data-action]').forEach(button=>button.addEventListener('click',()=>call(button.dataset.action)));

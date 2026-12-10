@@ -44,12 +44,15 @@ test('starts calibration with just the headband and enables sync after the car c
       band_connected: true,
       car_status: 'не подключена',
       signal_good: true,
+      cars: [{id:'car-1', name:'neuro_car_test'}],
     };
     window.pywebview = {api: {
       get_state: async () => ({...state}),
-      action: async (name) => {
+      action: async (name, value) => {
         if (name === 'calibrate') state.calibration_active = true;
         if (name === 'begin_block') state.calibration_running = true;
+        if (name === 'select_car') state.selected_car = value;
+        if (name === 'connect' && state.selected_car) state.car_status = 'подключаем';
         return {ok: true};
       },
     }};
@@ -63,8 +66,17 @@ test('starts calibration with just the headband and enables sync after the car c
   await page.getByRole('button', {name:'Начать блок'}).click();
   await expect(page.getByRole('button', {name:'Идет запись'})).toBeDisabled();
   await page.evaluate(() => window.finishCalibration());
-  await expect(page.getByRole('button', {name:'Подключить машинку'})).toBeVisible();
+  const connectCar = page.getByRole('button', {name:'Подключить машинку'});
+  await connectCar.click();
+  await expect(page.locator('#car')).toBeFocused();
+  await page.locator('#car').selectOption('car-1');
+  await expect(connectCar).toHaveAttribute('data-action', 'connect');
+  await connectCar.click();
+  await expect(page.getByRole('button', {name:'Подключаем машинку…'})).toBeDisabled();
+  const sync = page.getByRole('button', {name:'Включить синхронизацию'});
+  await expect(sync).toBeDisabled();
   await expect(page.locator('#command-line')).toBeHidden();
   await page.evaluate(() => window.connectCar());
-  await expect(page.getByRole('button', {name:'Включить синхронизацию'})).toBeEnabled();
+  await expect(sync).toBeEnabled();
+  await expect(connectCar).toBeHidden();
 });

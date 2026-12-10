@@ -26,6 +26,13 @@ from lesson_2.calibration import Calibration
 from lesson_2.session import ContactMonitor
 
 
+class BandDevice(Device):
+    def release(self):
+        # A failed CapsuleSDK constructor can leave a null ctypes pointer.
+        if getattr(self, '_pointer', None):
+            super().release()
+
+
 class Decision:
     def __init__(self):
         self.driving = 'S'
@@ -269,7 +276,7 @@ class App:
             self.log_event(f'{self.message} {serial}')
             try:
                 if self.device is None:
-                    self.device = Device(self.loc, serial, self.cap.get_lib())
+                    self.device = BandDevice(self.loc, serial, self.cap.get_lib())
                     self.device.set_on_connection_status_changed(self.on_connection)
                     self.device.set_on_resistances(self.on_resistances)
                     self.device.set_on_eeg(self.on_eeg)
