@@ -24,6 +24,7 @@ function update(state){
   setText('status-text',state.loading?'Запускаем':state.sync?'Синхронизация включена':'Приложение готово');
   selectOptions($('band'),state.bands||[],state.selected_band,'Повязки не найдены');
   selectOptions($('car'),state.cars||[],state.selected_car,'Машинки не найдены');
+  document.querySelector('[data-action="scan"]').disabled=!!state.scanning;
   const carConnected=['ready','stop_written','forward_written','backward_written'].includes(state.car_status);
   setText('band-status',state.band_connected?'Подключена':'Не подключена');
   setText('car-status',carConnected?'Подключена':state.car_status==='подключаем'?'Подключаем':'Не подключена');

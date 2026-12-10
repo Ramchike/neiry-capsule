@@ -60,6 +60,7 @@ class ControllerWorker:
         model_report = app.model.get('report', {}) if app.model else {}
         state = {'loading': False, 'bands': [{'id': key, 'name': name} for key, name in list(app.bands.items())],
                  'cars': list(app.cars), 'selected_band': app.selected_band(), 'selected_car': selected['id'] if selected else None,
+                 'scanning': app.scan_until is not None,
                  'band_connected': app.connected, 'car_status': app.car_status(), 'sync': app.sync,
                  'calibrated': app.calibrated, 'calibration_active': app.calibration is not None,
                  'calibration_block': app.calibration.block + 1 if app.calibration else None,

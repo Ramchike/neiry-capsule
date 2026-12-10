@@ -25,6 +25,13 @@ from lesson_2.model import features, predict
 from lesson_2.calibration import Calibration
 from lesson_2.session import ContactMonitor
 
+BAND_SCAN_SECONDS = 15
+CAR_SCAN_ERRORS = {
+    2: 'Разрешите Терминалу доступ к Bluetooth в системных настройках.',
+    3: 'Включите Bluetooth.',
+    4: 'Этот Mac не поддерживает поиск устройств Bluetooth LE.',
+}
+
 
 class Decision:
     def __init__(self):
@@ -77,6 +84,9 @@ class App:
         self.car = None
         self.car_dir = None
         self.scan_process = None
+        self.scan_reader = None
+        self.scan_until = None
+        self.band_scan_error = None
         self.car_lock = threading.Lock()
         self.message = 'Найдите устройства и выберите нужные'
         paths = sorted(ROOT.glob('recordings/*/model-occipital.json'), key=lambda p: p.stat().st_mtime, reverse=True)
@@ -157,21 +167,30 @@ class App:
         return button
 
     def scan(self, _):
-        if self.device is None:
+        if self.scan_until is not None:
+            return
+        find_band = self.device is None
+        find_car = self.car is None or self.car.poll() is not None
+        if not (find_band or find_car):
+            return
+        self.band_scan_error = None
+        self.scan_until = time.monotonic() + (BAND_SCAN_SECONDS + 2 if find_band else 0)
+        if find_band:
             self.bands.clear()
             self.band_index, self.band_page = -1, 0
-            self.loc.request_devices(DeviceType.Any, 15)
-        if (self.car is None or self.car.poll() is not None) and (self.scan_process is None or self.scan_process.poll() is not None):
+            self.loc.request_devices(DeviceType.Band, BAND_SCAN_SECONDS)
+        if find_car:
             with self.car_lock:
                 self.cars.clear()
                 self.car_index, self.car_page = -1, 0
             self.scan_process = subprocess.Popen(['swift', str(ROOT / 'tools/scan_cars.swift')], stdout=subprocess.PIPE, text=True)
-            threading.Thread(target=self.read_cars, daemon=True).start()
+            self.scan_reader = threading.Thread(target=self.read_cars, args=(self.scan_process.stdout,), daemon=True)
+            self.scan_reader.start()
         self.message = 'Ищем устройства'
         self.log_event(self.message)
 
-    def read_cars(self):
-        for line in self.scan_process.stdout:
+    def read_cars(self, lines):
+        for line in lines:
             try:
                 car = json.loads(line)
                 if not car['name'].lower().startswith('neuro_car_'):
@@ -183,13 +202,36 @@ class App:
                     self.cars.append(car)
 
     def on_devices(self, locator, devices, reason):
+        if reason.value == DeviceLocator.FailReason.BluetoothDisabled:
+            self.band_scan_error = 'Проверьте, что Bluetooth включен и Терминалу разрешен доступ к нему.'
+            return
+        if reason.value != DeviceLocator.FailReason.OK:
+            self.band_scan_error = 'CapsuleSDK не смог завершить поиск повязки.'
+            return
         try:
             for i in range(len(devices)):
                 info = devices[i]
                 if info.get_type() == DeviceType.Band:
                     self.bands[info.get_serial()] = info.get_name()
         except (ValueError, RuntimeError) as exc:
+            self.band_scan_error = 'CapsuleSDK не смог прочитать список повязок.'
             self.log_event('Ошибка поиска: ' + str(exc))
+
+    def finish_scan(self, now):
+        if self.scan_until is None or now < self.scan_until:
+            return
+        if self.scan_process is not None:
+            result = self.scan_process.poll()
+            if result is None or self.scan_reader.is_alive():
+                return
+            self.scan_process.stdout.close()
+            self.scan_process = self.scan_reader = None
+        else:
+            result = 0
+        self.scan_until = None
+        error = CAR_SCAN_ERRORS.get(result, 'Не удалось запустить поиск машинки.') if result else self.band_scan_error
+        self.message = f'Ошибка поиска. {error}' if error else f'Поиск завершен. Повязок: {len(self.bands)}, машинок: {len(self.cars)}.'
+        self.log_event(self.message)
 
     def choose_band(self, offset):
         index = self.band_page * 4 + offset
@@ -427,6 +469,7 @@ class App:
             self.device.start()
             self.started = True
         now = time.monotonic()
+        self.finish_scan(now)
         if self.sync and self.car is not None and self.car.poll() is not None:
             self.sync = False
             self.message = 'Машинка отключилась. Подключите ее снова.'
