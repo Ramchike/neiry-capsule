@@ -9,14 +9,18 @@
 
 ## Запуск с нуля
 
-Нужны Python 3.11 или новее, Bluetooth и полный `CapsuleSDK` из материалов курса. Положите папку `CapsuleSDK` рядом с `launcher.py`. На Mac в ней нужна `libCapsuleClient.dylib`, на Windows `CapsuleClient.dll`. Машинка должна быть с учебной прошивкой `main_car.py`, загруженной на ESP32 как `main.py` вместе с `MX1508.py` и `aioble/`. [CapsuleSDK](https://github.com/GribanovDS/BSc-Neuroscience-and-Neurointerfaces-autumn-2026/tree/4b3316f9ad66661e5da68f67da5a3e452dba278f/CapsuleSDK), [прошивка и инструкция](https://github.com/GribanovDS/BSc-Neuroscience-and-Neurointerfaces-autumn-2026/tree/4b3316f9ad66661e5da68f67da5a3e452dba278f/lesson_3)
+Распакуйте ZIP целиком. Нужны Python 3.11 или новее и включенный Bluetooth. На Mac с Apple Silicon откройте `Start.command`, на 64-битном Windows запустите `Start.bat`. При первом запуске скрипт поставит зависимости в `.venv` рядом с проектом и откроет окно. Для установки нужен интернет.
+
+`CapsuleSDK` с библиотеками для Mac и Windows уже лежит рядом с `launcher.py`. В папке `firmware/` лежат `main.py`, `MX1508.py` и `aioble/`. Если машинка уже прошита на занятии, можно сразу подключаться. Иначе перенесите содержимое `firmware/` на ESP32. [Учебный SDK](https://github.com/GribanovDS/BSc-Neuroscience-and-Neurointerfaces-autumn-2026/tree/4b3316f9ad66661e5da68f67da5a3e452dba278f/CapsuleSDK), [инструкция по прошивке](https://github.com/GribanovDS/BSc-Neuroscience-and-Neurointerfaces-autumn-2026/tree/4b3316f9ad66661e5da68f67da5a3e452dba278f/lesson_3)
+
+Из терминала в распакованной папке тот же запуск выглядит так:
 
 ```sh
-python -m pip install -r requirements.txt
-python launcher.py
+python3 start.py   # macOS
+py -3 start.py     # Windows
 ```
 
-Есть вариант и без HTML-окна. `python lesson_3/final_mvp.py` открывает окно на Matplotlib с тем же управлением. Если знаете номера, передайте `--serial` и `--car-id`, чтобы программа выбрала их при поиске.
+На Windows для окна нужен WebView2 Runtime, а для DLL повязки Visual C++ Redistributable x64. Если они уже есть в системе, этот шаг можно пропустить. [WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download-section), [Visual C++](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/)
 
 ## Как поехать
 
