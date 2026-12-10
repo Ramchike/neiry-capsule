@@ -76,12 +76,17 @@ class BleakTest(unittest.TestCase):
                 reverse = board.commands.index("B,100")
                 stop = board.commands.index("S", reverse)
                 self.assertEqual(board.commands[stop:stop + 3], ["S", "T", "S"])
+                car.set("F,100")
+                self.wait_for(lambda: car.status == "forward_written")
                 board.disconnect()
                 self.wait_for(lambda: car.status == "связь потеряна")
                 self.assertEqual(car.error, "Машинка отключилась")
+                sent = list(board.commands)
+                car.set("B,100")
             finally:
                 car.close()
             self.assertFalse(car.thread.is_alive())
+            self.assertEqual(board.commands, sent)
 
     def test_no_start_when_firmware_does_not_reply_to_ping(self):
         board = ESP32("red-id", None, 6)
