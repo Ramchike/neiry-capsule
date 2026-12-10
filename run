@@ -41,10 +41,6 @@ case "${1:-}" in
             echo "Проверьте ссылку CapsuleSDK и содержимое учебного SDK." >&2
             exit 1
         fi
-        if ! xcrun --find swift >/dev/null; then
-            echo "Для Bluetooth машинки установите Xcode Command Line Tools: xcode-select --install" >&2
-            exit 1
-        fi
         if [[ ! -x .venv/bin/python ]]; then
             python3.11 -m venv .venv || exit 1
         fi

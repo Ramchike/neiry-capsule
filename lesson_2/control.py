@@ -1,4 +1,5 @@
 """Desktop connection and EEG-to-car control for the Neiry course."""
+import asyncio
 import json
 import math
 import os
@@ -23,7 +24,9 @@ from CapsuleSDK.DeviceType import DeviceType
 from CapsuleSDK.Error import CapsuleException
 from lesson_2.model import features, predict
 from lesson_2.calibration import Calibration
+from lesson_2.sdk import capsule_library
 from lesson_2.session import ContactMonitor
+from lesson_3.bluetooth_car import BluetoothCar, scan_cars
 
 
 class Decision:
@@ -49,9 +52,12 @@ class Decision:
 
 
 class App:
-    def __init__(self, *, headless=False):
+    def __init__(self, *, headless=False, use_bleak=False, serial=None, car_id=None):
         self.headless = headless
-        self.cap = Capsule(str(ROOT / 'CapsuleSDK/libCapsuleClient.dylib'))
+        self.use_bleak = use_bleak
+        self.target_serial = serial
+        self.target_car_id = car_id
+        self.cap = Capsule(str(capsule_library()))
         self.cap.set_log_level(Capsule_Log_Level.Error)
         self.loc = DeviceLocator(self.cap.get_lib())
         self.loc.set_on_devices_list(self.on_devices)
@@ -70,6 +76,7 @@ class App:
         self.last_timestamp = None
         self.sync = False
         self.last_command = 'S'
+        self.last_car_status = None
         self.last_label = None
         self.last_sensor_log = 0
         self.last_paint = 0
@@ -77,18 +84,13 @@ class App:
         self.car = None
         self.car_dir = None
         self.scan_process = None
+        self.scan_thread = None
+        self.scan_stop = threading.Event()
+        self.car_devices = {}
+        self.car_error_shown = False
         self.car_lock = threading.Lock()
         self.message = 'Найдите устройства и выберите нужные'
-        paths = sorted(ROOT.glob('recordings/*/model-occipital.json'), key=lambda p: p.stat().st_mtime, reverse=True)
         self.model = None
-        for path in paths:
-            try:
-                candidate = json.loads(path.read_text())
-                if isinstance(candidate, dict) and {'channels', 'centers', 'variance'}.issubset(candidate):
-                    self.model = candidate
-                    break
-            except (OSError, ValueError):
-                continue
         self.calibration = None
         self.calibrated = False
         (ROOT / 'logs').mkdir(mode=0o700, exist_ok=True)
@@ -161,14 +163,39 @@ class App:
             self.bands.clear()
             self.band_index, self.band_page = -1, 0
             self.loc.request_devices(DeviceType.Any, 15)
-        if (self.car is None or self.car.poll() is not None) and (self.scan_process is None or self.scan_process.poll() is not None):
+        scanning = (self.scan_thread is not None and self.scan_thread.is_alive()
+                    if self.use_bleak else self.scan_process is not None and self.scan_process.poll() is None)
+        if not self.car_active() and not scanning:
             with self.car_lock:
                 self.cars.clear()
+                self.car_devices.clear()
                 self.car_index, self.car_page = -1, 0
-            self.scan_process = subprocess.Popen(['swift', str(ROOT / 'tools/scan_cars.swift')], stdout=subprocess.PIPE, text=True)
-            threading.Thread(target=self.read_cars, daemon=True).start()
+            if self.use_bleak:
+                self.scan_stop.clear()
+                self.scan_thread = threading.Thread(target=self.scan_bleak, daemon=True)
+                self.scan_thread.start()
+            else:
+                self.scan_process = subprocess.Popen(['swift', str(ROOT / 'tools/scan_cars.swift')], stdout=subprocess.PIPE, text=True)
+                threading.Thread(target=self.read_cars, daemon=True).start()
         self.message = 'Ищем устройства'
         self.log_event(self.message)
+
+    def scan_bleak(self):
+        try:
+            asyncio.run(scan_cars(self.add_bleak_car, self.scan_stop))
+            if not self.cars and not self.scan_stop.is_set():
+                self.message = 'Машинки не найдены. Проверьте питание и повторите поиск.'
+        except Exception as error:
+            self.message = f'Ошибка поиска Bluetooth: {error}'
+
+    def add_bleak_car(self, device, name):
+        with self.car_lock:
+            device_id = device.address
+            if device_id not in self.car_devices:
+                if self.target_car_id and device_id.lower() == self.target_car_id.lower():
+                    self.car_index = len(self.cars)
+                self.cars.append({'id': device_id, 'name': name})
+            self.car_devices[device_id] = device
 
     def read_cars(self):
         for line in self.scan_process.stdout:
@@ -187,7 +214,10 @@ class App:
             for i in range(len(devices)):
                 info = devices[i]
                 if info.get_type() == DeviceType.Band:
-                    self.bands[info.get_serial()] = info.get_name()
+                    serial = info.get_serial()
+                    self.bands[serial] = info.get_name()
+                    if self.device is None and serial == self.target_serial:
+                        self.band_index = list(self.bands).index(serial)
         except (ValueError, RuntimeError) as exc:
             self.log_event('Ошибка поиска: ' + str(exc))
 
@@ -199,7 +229,7 @@ class App:
 
     def choose_car(self, offset):
         index = self.car_page * 4 + offset
-        if (self.car is None or self.car.poll() is not None) and index < len(self.cars):
+        if not self.car_active() and index < len(self.cars):
             self.car_index = index
             self.car_open = False
 
@@ -236,6 +266,8 @@ class App:
             return
         self.stop(None)
         self.calibrated = False
+        self.model = None
+        self.label = None
         try:
             self.calibration = Calibration(self.channels)
             self.message = self.calibration.message(time.monotonic())
@@ -259,12 +291,19 @@ class App:
         with self.car_lock:
             return self.cars[self.car_index] if 0 <= self.car_index < len(self.cars) else None
 
+    def car_active(self):
+        if self.car is None:
+            return False
+        if self.use_bleak:
+            return self.car.thread.is_alive()
+        return self.car.poll() is None
+
     def connect(self, _):
         serial, car = self.selected_band(), self.selected_car()
         if not serial or not car:
             self.message = 'Выберите повязку и машинку'
             return
-        if self.car is not None and self.car.poll() is not None:
+        if self.car is not None and not self.car_active():
             self.car = None
             if self.car_dir:
                 self.car_dir.cleanup()
@@ -280,9 +319,14 @@ class App:
             elif not self.connected:
                 self.device.connect(False)
             if self.car is None:
-                self.car_dir = tempfile.TemporaryDirectory(prefix='neiry-control-')
-                self.car = subprocess.Popen(['swift', str(ROOT / 'tools/car_drive.swift'), car['id'], self.car_dir.name])
-        except (CapsuleException, OSError, ValueError) as exc:
+                self.car_error_shown = False
+                if self.use_bleak:
+                    self.scan_stop.set()
+                    self.car = BluetoothCar(self.car_devices[car['id']], self.scan_thread)
+                else:
+                    self.car_dir = tempfile.TemporaryDirectory(prefix='neiry-control-')
+                    self.car = subprocess.Popen(['swift', str(ROOT / 'tools/car_drive.swift'), car['id'], self.car_dir.name])
+        except (CapsuleException, KeyError, OSError, ValueError) as exc:
             if self.car is None and self.car_dir:
                 self.car_dir.cleanup()
                 self.car_dir = None
@@ -295,7 +339,10 @@ class App:
     def disconnect(self, _):
         self.stop(None)
         self.calibration = None
-        if self.car is not None:
+        if self.car is not None and self.use_bleak:
+            self.car.close()
+            self.car = None
+        elif self.car is not None:
             time.sleep(.5)
             if self.car.poll() is None:
                 self.car.terminate()
@@ -321,6 +368,7 @@ class App:
                 device.release()
         self.connected = self.started = False
         self.calibrated = False
+        self.model = None
         self.monitor = None
         self.last_psd = 0
         self.last_timestamp = None
@@ -342,8 +390,10 @@ class App:
             self.message = 'Повязка подключена'
         else:
             self.sync = False
+            self.write_command('S')
             self.started = False
             self.calibrated = False
+            self.model = None
             self.calibration = None
             self.last_timestamp = None
             self.last_psd = 0
@@ -365,7 +415,9 @@ class App:
             return
         timestamp = packet.get_timestamp()
         now = time.monotonic()
-        if not math.isfinite(timestamp) or (self.last_timestamp is not None and timestamp <= self.last_timestamp):
+        if self.last_timestamp is not None and timestamp == self.last_timestamp:
+            return
+        if not math.isfinite(timestamp) or (self.last_timestamp is not None and timestamp < self.last_timestamp):
             self.label = None
             self.last_psd = 0
             return
@@ -386,7 +438,9 @@ class App:
     def car_status(self):
         if self.car is None:
             return 'не подключена'
-        if self.car.poll() is not None:
+        if self.use_bleak:
+            return self.car.status
+        if not self.car_active():
             return 'связь потеряна'
         path = Path(self.car_dir.name) / 'status'
         return path.read_text().strip() if path.exists() else 'подключаем'
@@ -400,6 +454,8 @@ class App:
             self.message = 'Сначала откалибруйте повязку'
         elif not self.calibrated:
             self.message = 'Сначала откалибруйте повязку в этом сеансе'
+        elif not self.model.get('ready_for_pilot'):
+            self.message = 'Ответы нестабильны. Повторите калибровку.'
         elif self.connected and self.car_status() in ('ready', 'stop_written'):
             self.sync = True
             self.message = 'Синхронизация включена'
@@ -415,7 +471,9 @@ class App:
         self.log_event(self.message)
 
     def write_command(self, command):
-        if self.car_dir:
+        if self.car is not None and self.use_bleak:
+            self.car.set(command)
+        elif self.car_dir:
             path = Path(self.car_dir.name) / 'command'
             temporary = path.with_suffix('.tmp')
             temporary.write_text(command)
@@ -427,9 +485,19 @@ class App:
             self.device.start()
             self.started = True
         now = time.monotonic()
-        if self.sync and self.car is not None and self.car.poll() is not None:
+        car_status = self.car_status()
+        if car_status != self.last_car_status:
+            if self.use_bleak and car_status in ('ready', 'stop_written'):
+                self.log_event('ESP32: пинг OK, стоп ACK')
+            elif car_status in ('forward_written', 'backward_written'):
+                self.log_event('Машинка: ' + car_status)
+            self.last_car_status = car_status
+        if self.car is not None and not self.car_active() and not self.car_error_shown:
             self.sync = False
-            self.message = 'Машинка отключилась. Подключите ее снова.'
+            self.car_error_shown = True
+            error = self.car.error if self.use_bleak else None
+            self.message = (f'Ошибка связи с машинкой: {error}' if error
+                            else 'Машинка отключилась. Подключите ее снова.')
             self.log_event(self.message)
         signal_good = bool(self.connected and self.monitor and self.monitor.contact_ok() and now - self.last_psd < 1)
         if self.calibration is not None:
@@ -469,7 +537,10 @@ class App:
             alpha = getattr(self, 'last_alpha', {}) if now - self.last_psd < 1 else {}
             self.log_event('Альфа 8–13 Гц мкВ² ' + json.dumps(alpha, ensure_ascii=False))
             self.last_sensor_log = now
-        good = bool(signal_good and self.car_status() in ('ready', 'stop_written', 'forward_written', 'backward_written'))
+        good = bool(signal_good and car_status in ('ready', 'stop_written', 'forward_written', 'backward_written'))
+        if self.sync and not good:
+            self.sync = False
+            self.message = 'Свежий сигнал или связь пропали. Включите синхронизацию снова.'
         command = self.decision.update(self.label, self.sync and good, now)
         label = self.label if good else None
         if label != self.last_label:
@@ -479,8 +550,6 @@ class App:
             self.log_event('Команда ' + command)
             self.last_command = command
         self.write_command(command)
-        if self.sync and not good:
-            self.message = 'Ожидаем свежий сигнал и связь'
         if now - self.last_paint >= .5:
             self.paint()
             self.last_paint = now
@@ -552,6 +621,7 @@ class App:
         self.figure.canvas.draw_idle()
 
     def close(self, _):
+        self.scan_stop.set()
         self.disconnect(None)
         self.log.close()
 

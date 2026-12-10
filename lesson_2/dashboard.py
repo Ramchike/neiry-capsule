@@ -15,7 +15,7 @@ from lesson_2.control import App
 
 class ControllerWorker:
     """Keep SDK updates and all control actions on a single worker thread."""
-    def __init__(self, factory=lambda: App(headless=True)):
+    def __init__(self, factory=lambda: App(headless=True, use_bleak=True)):
         self._factory = factory
         self._queue = queue.Queue(maxsize=32)
         self._lock = threading.Lock()
@@ -76,7 +76,7 @@ class ControllerWorker:
             if app.device is None and value in app.bands:
                 app.band_index = list(app.bands).index(value)
         elif name == 'select_car':
-            if app.car is None or app.car.poll() is not None:
+            if not app.car_active():
                 app.car_index = next((i for i, car in enumerate(app.cars) if car['id'] == value), -1)
         else:
             getattr(app, name)(None)
@@ -122,11 +122,11 @@ class API:
         return self._worker.action(name, value)
 
 
-def main():
-    if sys.platform != 'darwin':
-        raise SystemExit('Для повязки и машинки нужны macOS и CapsuleSDK')
+def main(*, use_bleak=True, serial=None, car_id=None):
+    if not use_bleak and sys.platform != 'darwin':
+        raise SystemExit('Стендовый режим Swift работает на macOS')
     import webview
-    worker = ControllerWorker()
+    worker = ControllerWorker(lambda: App(headless=True, use_bleak=use_bleak, serial=serial, car_id=car_id))
     window = webview.create_window('Neiry Car', str(ROOT / 'dashboard' / 'index.html'), js_api=API(worker),
                                    width=1300, height=850, min_size=(640, 500))
     window.events.closed += worker.close
@@ -138,4 +138,8 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--swift', action='store_true', help='Стендовый транспорт CoreBluetooth из рабочей репы')
+    args = parser.parse_args()
+    main(use_bleak=not args.swift)

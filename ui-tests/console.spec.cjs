@@ -35,3 +35,16 @@ test('shows a new eye prediction on the next 100 ms poll', async ({page}) => {
   await page.clock.runFor(100);
   await expect(page.locator('#eyes')).toHaveText('По модели глаза закрыты');
 });
+
+test('offers another calibration when the model fails the check', async ({page}) => {
+  await page.addInitScript(() => {
+    window.actions = [];
+    window.pywebview = {api: {
+      get_state: async () => ({band_connected: true, car_status: 'ready', calibrated: true, ready_for_pilot: false}),
+      action: async name => { window.actions.push(name); return {ok: true}; },
+    }};
+  });
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Повторить калибровку', exact: true}).first().click();
+  await expect.poll(() => page.evaluate(() => window.actions)).toEqual(['calibrate']);
+});

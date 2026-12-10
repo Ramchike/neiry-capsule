@@ -48,10 +48,10 @@ function update(state){
     setText('eyes',state.calibration_running?'Идет запись':'Следуйте подсказке');
     button.dataset.action='begin_block';
     setText('toggle',state.calibration_running?'Идет запись':'Начать блок');
-  } else if (!calibrated) {
+  } else if (!calibrated || state.ready_for_pilot === false) {
     setText('eyes','Калибровка повязки');
     button.dataset.action='calibrate';
-    setText('toggle','Начать калибровку');
+    setText('toggle',calibrated?'Повторить калибровку':'Начать калибровку');
   } else {
     setText('eyes',state.label===0?'По модели глаза открыты':state.label===1?'По модели глаза закрыты':'Ожидаем сигнал');
     button.dataset.action='toggle';
