@@ -17,7 +17,7 @@
     <div class="heading"><div><p class="eyebrow">ПАНЕЛЬ УПРАВЛЕНИЯ</p><h1>Neiry Car</h1></div><button id="connection-toggle" class="button secondary" aria-expanded="true" aria-controls="connection">Подключение</button></div>
     <div id="notification" class="notice" role="alert" hidden><span id="notification-text"></span><button id="notice-dismiss" aria-label="Закрыть уведомление">×</button></div>
     <section id="connection" class="connection" aria-labelledby="connection-title">
-      <div class="section-title"><div><h2 id="connection-title">Подключение</h2><p>Найдите и выберите устройства</p></div><button class="button secondary" data-action="scan">Найти устройства</button></div>
+      <div class="section-title"><div><h2 id="connection-title">Подключение</h2><p>Для калибровки достаточно повязки</p></div><button class="button secondary" data-action="scan">Найти устройства</button></div>
       <div class="device-grid">
         <div><label for="band">Повязка <span id="band-status" class="state">Не подключена</span></label><select id="band"><option value="">Повязки не найдены</option></select></div>
         <div><label for="car">Машинка <span id="car-status" class="state">Не подключена</span></label><select id="car"><option value="">Машинки не найдены</option></select></div>
@@ -31,8 +31,8 @@
     </nav>
     <section id="control" class="panel-view">
       <div class="console">
-        <h2 id="eyes" aria-live="polite">Подключите устройства</h2>
-        <p id="message" aria-live="polite">Найдите и выберите повязку и машинку</p>
+        <h2 id="eyes" aria-live="polite">Подключите повязку</h2>
+        <p id="message" aria-live="polite">Найдите и выберите повязку</p>
         <p id="command-line" class="command-line" hidden>Машинка: <strong id="command">стоп</strong></p>
         <div class="hero-actions"><button id="toggle" class="button primary large" data-action="open_connection">Подключение</button><span id="footer-sync"></span><button id="recalibrate" class="button secondary" data-action="calibrate" hidden>Откалибровать заново</button></div>
       </div>

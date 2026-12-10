@@ -261,36 +261,42 @@ class App:
 
     def connect(self, _):
         serial, car = self.selected_band(), self.selected_car()
-        if not serial or not car:
-            self.message = 'Выберите повязку и машинку'
+        if not serial:
+            self.message = 'Выберите повязку'
             return
-        if self.car is not None and self.car.poll() is not None:
-            self.car = None
+        if not self.connected:
+            self.message = 'Подключаем повязку'
+            self.log_event(f'{self.message} {serial}')
+            try:
+                if self.device is None:
+                    self.device = Device(self.loc, serial, self.cap.get_lib())
+                    self.device.set_on_connection_status_changed(self.on_connection)
+                    self.device.set_on_resistances(self.on_resistances)
+                    self.device.set_on_eeg(self.on_eeg)
+                    self.device.set_on_psd(self.on_psd)
+                self.device.connect(False)
+            except (CapsuleException, OSError, ValueError) as exc:
+                self.message = 'Не удалось подключить повязку. Попробуйте снова.'
+                self.log_event(f'{self.message} {exc}')
+                return
+
+        if car is None or (self.car is not None and self.car.poll() is None):
+            return
+        self.car = None
+        if self.car_dir:
+            self.car_dir.cleanup()
+            self.car_dir = None
+        try:
+            self.car_dir = tempfile.TemporaryDirectory(prefix='neiry-control-')
+            self.car = subprocess.Popen(['swift', str(ROOT / 'tools/car_drive.swift'), car['id'], self.car_dir.name])
+        except (OSError, ValueError) as exc:
             if self.car_dir:
                 self.car_dir.cleanup()
                 self.car_dir = None
-        try:
-            if self.device is None:
-                self.device = Device(self.loc, serial, self.cap.get_lib())
-                self.device.set_on_connection_status_changed(self.on_connection)
-                self.device.set_on_resistances(self.on_resistances)
-                self.device.set_on_eeg(self.on_eeg)
-                self.device.set_on_psd(self.on_psd)
-                self.device.connect(False)
-            elif not self.connected:
-                self.device.connect(False)
-            if self.car is None:
-                self.car_dir = tempfile.TemporaryDirectory(prefix='neiry-control-')
-                self.car = subprocess.Popen(['swift', str(ROOT / 'tools/car_drive.swift'), car['id'], self.car_dir.name])
-        except (CapsuleException, OSError, ValueError) as exc:
-            if self.car is None and self.car_dir:
-                self.car_dir.cleanup()
-                self.car_dir = None
-            self.message = 'Не удалось подключить устройства. Попробуйте снова.'
-            self.log_event(self.message + ' ' + str(exc))
+            self.message = 'Не удалось подключить машинку. Попробуйте снова.'
+            self.log_event(f'{self.message} {exc}')
             return
-        self.message = 'Подключаем устройства'
-        self.log_event(self.message + ' ' + serial + ' ' + car['name'] + ' ' + car['id'])
+        self.log_event(f"Подключаем машинку {car['name']} {car['id']}")
 
     def disconnect(self, _):
         self.stop(None)
@@ -469,9 +475,9 @@ class App:
             alpha = getattr(self, 'last_alpha', {}) if now - self.last_psd < 1 else {}
             self.log_event('Альфа 8–13 Гц мкВ² ' + json.dumps(alpha, ensure_ascii=False))
             self.last_sensor_log = now
-        good = bool(signal_good and self.car_status() in ('ready', 'stop_written', 'forward_written', 'backward_written'))
-        command = self.decision.update(self.label, self.sync and good, now)
-        label = self.label if good else None
+        drive_ready = signal_good and self.car_status() in ('ready', 'stop_written', 'forward_written', 'backward_written')
+        command = self.decision.update(self.label, self.sync and drive_ready, now)
+        label = self.label if signal_good else None
         if label != self.last_label:
             self.log_event('Состояние ' + {0: 'глаза открыты', 1: 'глаза закрыты'}.get(label, 'неизвестно'))
             self.last_label = label
@@ -479,7 +485,7 @@ class App:
             self.log_event('Команда ' + command)
             self.last_command = command
         self.write_command(command)
-        if self.sync and not good:
+        if self.sync and not drive_ready:
             self.message = 'Ожидаем свежий сигнал и связь'
         if now - self.last_paint >= .5:
             self.paint()

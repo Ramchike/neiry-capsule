@@ -24,24 +24,25 @@ function update(state){
   setText('status-text',state.loading?'Запускаем':state.sync?'Синхронизация включена':'Приложение готово');
   selectOptions($('band'),state.bands||[],state.selected_band,'Повязки не найдены');
   selectOptions($('car'),state.cars||[],state.selected_car,'Машинки не найдены');
+  const bandConnected = !!state.band_connected;
   const carConnected=['ready','stop_written','forward_written','backward_written'].includes(state.car_status);
-  setText('band-status',state.band_connected?'Подключена':'Не подключена');
+  setText('band-status',bandConnected?'Подключена':'Не подключена');
   setText('car-status',carConnected?'Подключена':state.car_status==='подключаем'?'Подключаем':'Не подключена');
-  const connected = !!state.band_connected && carConnected;
+  const connected = bandConnected && carConnected;
   if (connected !== wasConnected) { setConnection(!connected); wasConnected = connected; }
   const hasError = state.message && /ошибк|не удалось|потерян|выберите повязку|недостаточно данных|нестабильн/i.test(state.message);
   if (hasError && state.message !== lastError) { lastError=state.message; showError(state.message); }
   if (!hasError) lastError='';
-  $('band-status').classList.toggle('connected',!!state.band_connected);$('car-status').classList.toggle('connected',carConnected);
+  $('band-status').classList.toggle('connected',bandConnected);$('car-status').classList.toggle('connected',carConnected);
   const button = $('toggle');
   const active = !!state.calibration_active;
   const calibrated = !!state.calibrated;
   button.disabled = active && !!state.calibration_running;
-  $('recalibrate').hidden = !connected || !calibrated || active || !!state.sync;
-  $('command-line').hidden = !calibrated || active;
+  $('recalibrate').hidden = !bandConnected || !calibrated || active || !!state.sync;
+  $('command-line').hidden = !carConnected || !calibrated || active;
   setText('command',state.command==='F,100'?'вперед':state.command==='B,100'?'назад':'стоп');
-  if (!connected) {
-    setText('eyes','Подключите устройства');
+  if (!bandConnected) {
+    setText('eyes','Подключите повязку');
     button.dataset.action='open_connection';
     setText('toggle','Подключение');
   } else if (active) {
@@ -54,13 +55,16 @@ function update(state){
     setText('toggle','Начать калибровку');
   } else {
     setText('eyes',state.label===0?'По модели глаза открыты':state.label===1?'По модели глаза закрыты':'Ожидаем сигнал');
-    button.dataset.action='toggle';
-    setText('toggle',state.sync?'Выключить синхронизацию':'Включить синхронизацию');
+    const canToggle = carConnected || state.sync;
+    button.dataset.action = canToggle ? 'toggle' : 'open_connection';
+    setText('toggle', canToggle
+      ? (state.sync ? 'Выключить синхронизацию' : 'Включить синхронизацию')
+      : 'Подключить машинку');
   }
   const warning = calibrated && state.ready_for_pilot === false ? 'Ответы нестабильны. Рекомендуется откалибровать заново.' : '';
   const needsSignal = active && !state.calibration_running && !state.signal_good;
   setText('message', needsSignal ? `${state.message || ''} Дождитесь сигнала и контакта электродов.` : ([warning, state.message].filter(Boolean).join(' ') || 'Ожидаем данные'));
-  setText('footer-band',state.band_connected?'Повязка подключена':'Повязка не подключена');
+  setText('footer-band',bandConnected?'Повязка подключена':'Повязка не подключена');
   setText('footer-car',carConnected?'Машинка подключена':'Машинка не подключена');
   setText('footer-sync',calibrated ? (state.sync?'Синхронизация включена':'Синхронизация выключена') : '');
   setText('log-path',state.log||'—');
