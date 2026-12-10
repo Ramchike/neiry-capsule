@@ -39,12 +39,12 @@ class Decision:
         self.since = None
         self.target = None
 
-    def update(self, label, good, now):
+    def update(self, label, good, now, power=100):
         if not good or label not in (0, 1):
             self.driving = 'S'
             self.target = self.since = None
             return 'S'
-        target = 'B,100' if label == 1 else 'F,100'
+        target = 'B' if label == 1 else 'F'
         if target == self.driving:
             self.target = self.since = None
         elif self.target != target:
@@ -52,7 +52,7 @@ class Decision:
         elif now - self.since >= 0.3:
             self.driving = target
             self.target = self.since = None
-        return self.driving
+        return 'S' if self.driving == 'S' else f'{self.driving},{power}'
 
 
 class App:
@@ -76,6 +76,7 @@ class App:
         self.last_alpha = {}
         self.last_timestamp = None
         self.sync = False
+        self.motor_power = 30
         self.last_command = 'S'
         self.last_label = None
         self.last_sensor_log = 0
@@ -483,7 +484,7 @@ class App:
             self.log_event('Альфа 8–13 Гц мкВ² ' + json.dumps(alpha, ensure_ascii=False))
             self.last_sensor_log = now
         drive_ready = signal_good and self.car_status() in ('ready', 'stop_written', 'forward_written', 'backward_written')
-        command = self.decision.update(self.label, self.sync and drive_ready, now)
+        command = self.decision.update(self.label, self.sync and drive_ready, now, self.motor_power)
         label = self.label if signal_good else None
         if label != self.last_label:
             self.log_event('Состояние ' + {0: 'глаза открыты', 1: 'глаза закрыты'}.get(label, 'неизвестно'))

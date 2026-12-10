@@ -36,9 +36,12 @@ class ControllerWorker:
             return self._state.copy()
 
     def action(self, name, value=None):
-        allowed = {'scan', 'select_band', 'select_car', 'connect', 'disconnect', 'calibrate', 'begin_block', 'toggle', 'stop'}
+        allowed = {'scan', 'select_band', 'select_car', 'connect', 'disconnect', 'calibrate', 'begin_block', 'toggle', 'stop',
+                   'set_motor_power'}
         if name not in allowed:
             return {'ok': False, 'error': 'Неизвестная команда'}
+        if name == 'set_motor_power' and (type(value) is not int or not 1 <= value <= 100):
+            return {'ok': False, 'error': 'Мощность должна быть от 1 до 100 %'}
         if self._stop.is_set() or not self._thread.is_alive():
             return {'ok': False, 'error': 'Контроллер не работает'}
         try:
@@ -65,7 +68,7 @@ class ControllerWorker:
                  'calibration_block': app.calibration.block + 1 if app.calibration else None,
                  'calibration_running': app.calibration.started is not None if app.calibration else False,
                  'label': app.label if signal_good else None, 'signal_good': signal_good,
-                 'command': app.last_command, 'sensors': sensors, 'message': app.message,
+                 'command': app.last_command, 'motor_power': app.motor_power, 'sensors': sensors, 'message': app.message,
                  'ready_for_pilot': app.model.get('ready_for_pilot') if app.calibrated and app.model else None,
                  'model_report': {k: model_report.get(k) for k in ('5', '6')}, 'log': str(app.log.name)}
         with self._lock:
@@ -78,6 +81,8 @@ class ControllerWorker:
         elif name == 'select_car':
             if app.car is None or app.car.poll() is not None:
                 app.car_index = next((i for i, car in enumerate(app.cars) if car['id'] == value), -1)
+        elif name == 'set_motor_power':
+            app.motor_power = value
         else:
             getattr(app, name)(None)
 

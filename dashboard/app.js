@@ -46,7 +46,13 @@ function update(state){
   setText('connect-car', carConnecting ? 'Подключаем машинку…' : 'Подключить машинку');
   $('recalibrate').hidden = !bandConnected || !calibrated || active || !!state.sync;
   $('command-line').hidden = !carConnected || !calibrated || active;
-  setText('command',state.command==='F,100'?'вперед':state.command==='B,100'?'назад':'стоп');
+  const direction = state.command?.split(',')[0];
+  setText('command', direction === 'F' ? 'вперёд' : direction === 'B' ? 'назад' : 'стоп');
+  if (Number.isInteger(state.motor_power) && $('motor-power-control').hidden) {
+    $('motor-power-control').hidden = false;
+    $('motor-power').value = state.motor_power;
+    setText('motor-power-value', `${state.motor_power} %`);
+  }
   if (!bandConnected) {
     setText('eyes','Подключите повязку');
     button.dataset.action='open_connection';
@@ -135,6 +141,9 @@ let polling=false;
 async function poll(){if(!bridge||polling)return;polling=true;try{update(await bridge.get_state());}catch(e){markUnavailable('Связь с приложением потеряна');}finally{polling=false;}}
 document.querySelectorAll('[data-action]').forEach(button=>button.addEventListener('click',()=>call(button.dataset.action)));
 $('band').addEventListener('change',e=>call('select_band',e.target.value));$('car').addEventListener('change',e=>call('select_car',e.target.value));
+const motorPower = $('motor-power');
+motorPower.addEventListener('input', () => setText('motor-power-value', `${motorPower.value} %`));
+motorPower.addEventListener('change', () => call('set_motor_power', motorPower.valueAsNumber));
 document.querySelectorAll('[data-tab]').forEach(tab=>tab.addEventListener('click',()=>{activeTab=tab.dataset.tab;document.querySelectorAll('[data-tab]').forEach(t=>{const selected=t===tab;t.classList.toggle('active',selected);t.setAttribute('aria-selected',selected);});$('control').hidden=activeTab!=='control';$('signal').hidden=activeTab!=='signal';if(activeTab==='signal')drawChart();}));
 window.addEventListener('resize',()=>{if(activeTab==='signal')drawChart();});
 function start(api){if(bridge)return;bridge=api;poll();setInterval(poll, STATE_POLL_MS);}

@@ -45,6 +45,7 @@ test('starts calibration with just the headband and enables sync after the car c
       car_status: 'не подключена',
       signal_good: true,
       cars: [{id:'car-1', name:'neuro_car_test'}],
+      motor_power: 30,
     };
     window.pywebview = {api: {
       get_state: async () => ({...state}),
@@ -53,6 +54,7 @@ test('starts calibration with just the headband and enables sync after the car c
         if (name === 'begin_block') state.calibration_running = true;
         if (name === 'select_car') state.selected_car = value;
         if (name === 'connect' && state.selected_car) state.car_status = 'подключаем';
+        if (name === 'set_motor_power') state.motor_power = value;
         return {ok: true};
       },
     }};
@@ -60,6 +62,7 @@ test('starts calibration with just the headband and enables sync after the car c
       calibrated: true, calibration_active: false, calibration_running: false,
     });
     window.connectCar = () => { state.car_status = 'ready'; };
+    window.getMotorPower = () => state.motor_power;
   });
   await page.goto('/');
   await page.getByRole('button', {name:'Начать калибровку'}).click();
@@ -73,6 +76,11 @@ test('starts calibration with just the headband and enables sync after the car c
   await expect(connectCar).toHaveAttribute('data-action', 'connect');
   await connectCar.click();
   await expect(page.getByRole('button', {name:'Подключаем машинку…'})).toBeDisabled();
+  const power = page.getByRole('slider', {name:/Мощность моторов/});
+  await expect(power).toHaveValue('30');
+  await power.press('ArrowLeft');
+  await expect(page.locator('#motor-power-value')).toHaveText('29 %');
+  await expect.poll(() => page.evaluate(() => window.getMotorPower())).toBe(29);
   const sync = page.getByRole('button', {name:'Включить синхронизацию'});
   await expect(sync).toBeDisabled();
   await expect(page.locator('#command-line')).toBeHidden();
