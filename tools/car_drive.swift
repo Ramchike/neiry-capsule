@@ -127,8 +127,7 @@ final class Car: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         pending = false
         if phase == "ready" && pendingCommand != lastCommand {
             lastCommand = pendingCommand
-            let states = ["S": "stop_written", "F,100": "forward_written", "B,100": "backward_written"]
-            status(states[lastCommand] ?? "stop_written")
+            status(driveStatus(lastCommand) ?? "stop_written")
         }
         if phase == "ping" || phase == "stop" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
@@ -166,10 +165,21 @@ final class Car: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         let updated = attrs?[.modificationDate] as? Date ?? .distantPast
         let content = (try? String(contentsOf: commandFile, encoding: .utf8)) ?? "S"
         let requested = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        let command = Date().timeIntervalSince(updated) < 1.0 && ["F,100", "B,100"].contains(requested) ? requested : "S"
+        let command = Date().timeIntervalSince(updated) < 1.0 && driveStatus(requested) != nil ? requested : "S"
         guard command != lastCommand || Date() >= nextWrite else { return }
         nextWrite = Date().addingTimeInterval(0.35)
         write(command)
+    }
+}
+
+func driveStatus(_ command: String) -> String? {
+    if command == "S" { return "stop_written" }
+    let fields = command.split(separator: ",", omittingEmptySubsequences: false)
+    guard fields.count == 2, let power = Int(fields[1]), (1...100).contains(power) else { return nil }
+    switch fields[0] {
+    case "F": return "forward_written"
+    case "B": return "backward_written"
+    default: return nil
     }
 }
 

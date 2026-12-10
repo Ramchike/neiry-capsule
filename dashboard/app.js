@@ -24,24 +24,37 @@ function update(state){
   setText('status-text',state.loading?'Запускаем':state.sync?'Синхронизация включена':'Приложение готово');
   selectOptions($('band'),state.bands||[],state.selected_band,'Повязки не найдены');
   selectOptions($('car'),state.cars||[],state.selected_car,'Машинки не найдены');
+  const bandConnected = !!state.band_connected;
   const carConnected=['ready','stop_written','forward_written','backward_written'].includes(state.car_status);
-  setText('band-status',state.band_connected?'Подключена':'Не подключена');
-  setText('car-status',carConnected?'Подключена':state.car_status==='подключаем'?'Подключаем':'Не подключена');
-  const connected = !!state.band_connected && carConnected;
+  const carConnecting = state.car_status === 'подключаем';
+  setText('band-status',bandConnected?'Подключена':'Не подключена');
+  setText('car-status',carConnected?'Подключена':carConnecting?'Подключаем':'Не подключена');
+  const connected = bandConnected && carConnected;
   if (connected !== wasConnected) { setConnection(!connected); wasConnected = connected; }
   const hasError = state.message && /ошибк|не удалось|потерян|выберите повязку|недостаточно данных|нестабильн/i.test(state.message);
   if (hasError && state.message !== lastError) { lastError=state.message; showError(state.message); }
   if (!hasError) lastError='';
-  $('band-status').classList.toggle('connected',!!state.band_connected);$('car-status').classList.toggle('connected',carConnected);
+  $('band-status').classList.toggle('connected',bandConnected);$('car-status').classList.toggle('connected',carConnected);
   const button = $('toggle');
+  const connectCar = $('connect-car');
   const active = !!state.calibration_active;
   const calibrated = !!state.calibrated;
   button.disabled = active && !!state.calibration_running;
-  $('recalibrate').hidden = !connected || !calibrated || active || !!state.sync;
-  $('command-line').hidden = !calibrated || active;
-  setText('command',state.command==='F,100'?'вперед':state.command==='B,100'?'назад':'стоп');
-  if (!connected) {
-    setText('eyes','Подключите устройства');
+  connectCar.hidden = !bandConnected || active || !calibrated || carConnected || !!state.sync;
+  connectCar.disabled = carConnecting;
+  connectCar.dataset.action = state.selected_car ? 'connect' : 'choose_car';
+  setText('connect-car', carConnecting ? 'Подключаем машинку…' : 'Подключить машинку');
+  $('recalibrate').hidden = !bandConnected || !calibrated || active || !!state.sync;
+  $('command-line').hidden = !carConnected || !calibrated || active;
+  const direction = state.command?.split(',')[0];
+  setText('command', direction === 'F' ? 'вперёд' : direction === 'B' ? 'назад' : 'стоп');
+  if (Number.isInteger(state.motor_power) && $('motor-power-control').hidden) {
+    $('motor-power-control').hidden = false;
+    $('motor-power').value = state.motor_power;
+    setText('motor-power-value', `${state.motor_power} %`);
+  }
+  if (!bandConnected) {
+    setText('eyes','Подключите повязку');
     button.dataset.action='open_connection';
     setText('toggle','Подключение');
   } else if (active) {
@@ -54,13 +67,14 @@ function update(state){
     setText('toggle','Начать калибровку');
   } else {
     setText('eyes',state.label===0?'По модели глаза открыты':state.label===1?'По модели глаза закрыты':'Ожидаем сигнал');
-    button.dataset.action='toggle';
-    setText('toggle',state.sync?'Выключить синхронизацию':'Включить синхронизацию');
+    button.dataset.action = 'toggle';
+    button.disabled = !carConnected && !state.sync;
+    setText('toggle', state.sync ? 'Выключить синхронизацию' : 'Включить синхронизацию');
   }
   const warning = calibrated && state.ready_for_pilot === false ? 'Ответы нестабильны. Рекомендуется откалибровать заново.' : '';
   const needsSignal = active && !state.calibration_running && !state.signal_good;
   setText('message', needsSignal ? `${state.message || ''} Дождитесь сигнала и контакта электродов.` : ([warning, state.message].filter(Boolean).join(' ') || 'Ожидаем данные'));
-  setText('footer-band',state.band_connected?'Повязка подключена':'Повязка не подключена');
+  setText('footer-band',bandConnected?'Повязка подключена':'Повязка не подключена');
   setText('footer-car',carConnected?'Машинка подключена':'Машинка не подключена');
   setText('footer-sync',calibrated ? (state.sync?'Синхронизация включена':'Синхронизация выключена') : '');
   setText('log-path',state.log||'—');
@@ -100,11 +114,36 @@ function markUnavailable(message){wasConnected=false;setConnection(true);$('togg
 function setConnection(open){const panel=$('connection');if(!open && panel.contains(document.activeElement))$('connection-toggle').focus();panel.hidden=!open;$('connection-toggle').setAttribute('aria-expanded',String(open));}
 $('connection-toggle').addEventListener('click',()=>setConnection($('connection').hidden));
 $('notice-dismiss').addEventListener('click',()=>{$('notification').hidden=true;});
-async function call(name,value){if(name==='open_connection'){setConnection(true);$('connection').scrollIntoView({behavior:'smooth'});return;}if(!bridge){showError('Приложение еще запускается');return;}try{const result=await bridge.action(name,value);if(!result.ok)showError(result.error);await poll();}catch(e){showError(`Ошибка: ${e.message}`);}}
+async function call(name, value) {
+  if (name === 'open_connection' || name === 'choose_car') {
+    setConnection(true);
+    if (name === 'choose_car') {
+      const car = $('car');
+      const target = car.options.length > 1 ? car : $('connection').querySelector('[data-action="scan"]');
+      target.focus();
+    }
+    $('connection').scrollIntoView({behavior:'smooth'});
+    return;
+  }
+  if (!bridge) {
+    showError('Приложение еще запускается');
+    return;
+  }
+  try {
+    const result = await bridge.action(name, value);
+    if (!result.ok) showError(result.error);
+    await poll();
+  } catch (e) {
+    showError(`Ошибка: ${e.message}`);
+  }
+}
 let polling=false;
 async function poll(){if(!bridge||polling)return;polling=true;try{update(await bridge.get_state());}catch(e){markUnavailable('Связь с приложением потеряна');}finally{polling=false;}}
 document.querySelectorAll('[data-action]').forEach(button=>button.addEventListener('click',()=>call(button.dataset.action)));
 $('band').addEventListener('change',e=>call('select_band',e.target.value));$('car').addEventListener('change',e=>call('select_car',e.target.value));
+const motorPower = $('motor-power');
+motorPower.addEventListener('input', () => setText('motor-power-value', `${motorPower.value} %`));
+motorPower.addEventListener('change', () => call('set_motor_power', motorPower.valueAsNumber));
 document.querySelectorAll('[data-tab]').forEach(tab=>tab.addEventListener('click',()=>{activeTab=tab.dataset.tab;document.querySelectorAll('[data-tab]').forEach(t=>{const selected=t===tab;t.classList.toggle('active',selected);t.setAttribute('aria-selected',selected);});$('control').hidden=activeTab!=='control';$('signal').hidden=activeTab!=='signal';if(activeTab==='signal')drawChart();}));
 window.addEventListener('resize',()=>{if(activeTab==='signal')drawChart();});
 function start(api){if(bridge)return;bridge=api;poll();setInterval(poll, STATE_POLL_MS);}
